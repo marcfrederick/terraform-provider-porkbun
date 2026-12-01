@@ -2,6 +2,9 @@ package provider
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -242,9 +245,13 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 
-	// FIXME: Some TLDs allow DNSSEC without ds_data and thus key_tag. Figure
-	//        out how the Porkbun API handles this and update the code accordingly.
-	dnssecRecord, ok, err := r.readDNSSECRecord(ctx, data.Domain.ValueString(), data.DSData.KeyTag.ValueString())
+	keyTag, err := data.keyTag()
+	if err != nil {
+		resp.Diagnostics.AddError("Error Reading DNSSEC", err.Error())
+		return
+	}
+
+	dnssecRecord, ok, err := r.readDNSSECRecord(ctx, data.Domain.ValueString(), keyTag)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Reading DNSSEC", err.Error())
 		return
@@ -254,7 +261,10 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 
-	if dnssecRecord.Alg != "" {
+	// Only refresh ds_data when it is managed (configured, or being imported).
+	// For a key_data-only record the registry derives DS data itself, and
+	// writing it into state would plan a replacement on every run.
+	if data.DSData != nil && dnssecRecord.Alg != "" {
 		data.DSData = &DNSSECDSDataModel{
 			KeyTag:     types.StringValue(dnssecRecord.KeyTag),
 			Algorithm:  util.Int64Value(string(dnssecRecord.Alg), &resp.Diagnostics),
@@ -263,22 +273,8 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		}
 	}
 
-	if dnssecRecord.KeyDataFlags != nil {
-		var algorithm types.Int64
-		if dnssecRecord.KeyDataAlgo != nil {
-			algo := string(*dnssecRecord.KeyDataAlgo)
-			algorithm = util.Int64Value(algo, &resp.Diagnostics)
-		} else {
-			algorithm = types.Int64Null()
-		}
-
-		data.KeyData = &DNSSECKeyDataModel{
-			Flags:     util.Int64PointerValue(dnssecRecord.KeyDataFlags, &resp.Diagnostics),
-			Protocol:  util.Int64PointerValue(dnssecRecord.KeyDataProtocol, &resp.Diagnostics),
-			Algorithm: algorithm,
-			PublicKey: types.StringPointerValue(dnssecRecord.KeyDataPubKey),
-		}
-	}
+	// key_data is never returned by the API (the KeyData* fields are
+	// create-only), so the configured value is kept as-is.
 
 	if resp.Diagnostics.HasError() {
 		return
@@ -306,7 +302,13 @@ func (r *DNSSECRecordResource) Delete(ctx context.Context, req resource.DeleteRe
 		return
 	}
 
-	if _, err := r.client.DNS.DeleteDNSSECRecord(ctx, data.Domain.ValueString(), data.DSData.KeyTag.ValueString()); err != nil {
+	keyTag, err := data.keyTag()
+	if err != nil {
+		resp.Diagnostics.AddError("Error Deleting DNSSEC", err.Error())
+		return
+	}
+
+	if _, err := r.client.DNS.DeleteDNSSECRecord(ctx, data.Domain.ValueString(), keyTag); err != nil {
 		resp.Diagnostics.AddError("Error Deleting DNSSEC", err.Error())
 		return
 	}
@@ -326,6 +328,64 @@ func (r *DNSSECRecordResource) ImportState(ctx context.Context, req resource.Imp
 			KeyTag: types.StringValue(idParts[1]),
 		},
 	})...)
+}
+
+// keyTag returns the key tag that identifies this record in the Porkbun API:
+// the one given in ds_data, or else the one computed from key_data.
+func (m *DNSSECRecordResourceModel) keyTag() (string, error) {
+	if m.DSData != nil && m.DSData.KeyTag.ValueString() != "" {
+		return m.DSData.KeyTag.ValueString(), nil
+	}
+
+	if m.KeyData != nil {
+		tag, err := dnskeyKeyTag(
+			m.KeyData.Flags.ValueInt64(),
+			m.KeyData.Protocol.ValueInt64(),
+			m.KeyData.Algorithm.ValueInt64(),
+			m.KeyData.PublicKey.ValueString(),
+		)
+		if err != nil {
+			return "", fmt.Errorf("computing key tag from key_data: %w", err)
+		}
+		return strconv.FormatUint(uint64(tag), 10), nil
+	}
+
+	return "", errors.New("neither ds_data.key_tag nor key_data is set, so the DNSSEC record cannot be identified")
+}
+
+// dnskeyKeyTag computes the key tag of a DNSKEY record as defined in
+// RFC 4034, Appendix B. publicKey is the base64-encoded key material.
+func dnskeyKeyTag(flags, protocol, algorithm int64, publicKey string) (uint16, error) {
+	key, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(publicKey), ""))
+	if err != nil {
+		return 0, fmt.Errorf("public_key is not valid base64: %w", err)
+	}
+
+	// Algorithm 1 (RSA/MD5) uses the most significant 16 of the least
+	// significant 24 bits of the modulus instead (RFC 4034, Appendix B.1).
+	if algorithm == 1 {
+		if len(key) < 3 {
+			return 0, errors.New("public_key is too short for an RSA/MD5 key")
+		}
+		return binary.BigEndian.Uint16(key[len(key)-3 : len(key)-1]), nil
+	}
+
+	rdata := make([]byte, 4, 4+len(key))
+	binary.BigEndian.PutUint16(rdata[0:2], uint16(flags))
+	rdata[2] = byte(protocol)
+	rdata[3] = byte(algorithm)
+	rdata = append(rdata, key...)
+
+	var ac uint32
+	for i, b := range rdata {
+		if i&1 == 1 {
+			ac += uint32(b)
+		} else {
+			ac += uint32(b) << 8
+		}
+	}
+	ac += (ac >> 16) & 0xFFFF
+	return uint16(ac & 0xFFFF), nil
 }
 
 // readDNSSECRecord retrieves the DNSSEC record for the specified domain and key tag.
