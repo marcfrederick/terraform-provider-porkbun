@@ -7,7 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 
-	"github.com/mfacenet/terraform-provider-porkbun/internal/provider"
+	"github.com/marcfrederick/terraform-provider-porkbun/internal/provider"
 )
 
 // This is the version of the provider. It is set at build time by
@@ -21,7 +21,7 @@ func main() {
 	flag.Parse()
 
 	opts := providerserver.ServeOpts{
-		Address: "registry.terraform.io/mfacenet/porkbun",
+		Address: "registry.terraform.io/marcfrederick/porkbun",
 		Debug:   debug,
 	}
 

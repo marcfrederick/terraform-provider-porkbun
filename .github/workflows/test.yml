@@ -105,9 +105,7 @@ jobs:
 
   acceptance:
     name: Provider Acceptance Tests
-    # Needs the acctest environment's Porkbun credentials and test domain; set
-    # the repository variable ACCTEST_ENABLED=true once they are configured.
-    if: github.ref == 'refs/heads/main' && vars.ACCTEST_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main'
     needs: ['build', 'test']
     runs-on: ubuntu-latest
     environment: acctest

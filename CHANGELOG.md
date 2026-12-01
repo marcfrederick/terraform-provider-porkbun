@@ -1,11 +1,4 @@
-## 1.4.0 (unreleased)
-
-> First release of the `mfacenet/porkbun` fork of `marcfrederick/porkbun`. See the README for how to migrate state.
-
-BREAKING CHANGES:
-
-- Provider address is now `registry.terraform.io/mfacenet/porkbun` (Go module `github.com/mfacenet/terraform-provider-porkbun`).
-- resource/porkbun_dnssec_record: `ds_data` is now required.
+## Unreleased
 
 FEATURES:
 
@@ -47,9 +40,7 @@ BUG FIXES:
 - data-source/porkbun_domains: Honour `include_labels = false`.
 - provider: Report unexpected provider configuration errors instead of silently continuing with no API client.
 
-## 1.3.3 (2026-04-26)
-
-No user-facing changes (release workflow only).
+## 1.3.3 (unreleased)
 
 ## 1.3.2 (2026-04-26)
 

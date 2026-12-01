@@ -9,7 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/tuzzmaniandevil/porkbun-go"
 
-	"github.com/mfacenet/terraform-provider-porkbun/internal/validator/enumvalidator"
+	"github.com/marcfrederick/terraform-provider-porkbun/internal/validator/enumvalidator"
 )
 
 func TestEnumValidator_ValidateString(t *testing.T) {

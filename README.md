@@ -1,36 +1,12 @@
 # Terraform Provider Porkbun
 
-[![License](https://img.shields.io/github/license/mfacenet/terraform-provider-porkbun)](https://github.com/mfacenet/terraform-provider-porkbun/blob/main/LICENSE)
-[![Tests](https://github.com/mfacenet/terraform-provider-porkbun/actions/workflows/test.yml/badge.svg)](https://github.com/mfacenet/terraform-provider-porkbun/actions/workflows/test.yml)
-[![Latest Release](https://img.shields.io/github/v/release/mfacenet/terraform-provider-porkbun?include_prereleases)](https://github.com/mfacenet/terraform-provider-porkbun/releases)
+[![License](https://img.shields.io/github/license/marcfrederick/terraform-provider-porkbun)](https://github.com/marcfrederick/terraform-provider-porkbun/blob/main/LICENSE)
+[![Tests](https://github.com/marcfrederick/terraform-provider-porkbun/actions/workflows/test.yml/badge.svg)](https://github.com/marcfrederick/terraform-provider-porkbun/actions/workflows/test.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/marcfrederick/terraform-provider-porkbun)](https://goreportcard.com/report/github.com/marcfrederick/terraform-provider-porkbun)
+[![Latest Release](https://img.shields.io/github/v/release/marcfrederick/terraform-provider-porkbun?include_prereleases)](https://github.com/marcfrederick/terraform-provider-porkbun/releases)
+[![Terraform Downloads](https://img.shields.io/terraform/provider/dy/262854)](https://registry.terraform.io/providers/marcfrederick/porkbun/latest)
 
 This Terraform provider lets you automate the management of Porkbun domains, DNS records, and other related resources.
-
-## About this fork
-
-This is a fork of [marcfrederick/terraform-provider-porkbun](https://github.com/marcfrederick/terraform-provider-porkbun)
-by Marc Frederick, published as `mfacenet/porkbun`. It exists to ship fixes and dependency updates while the upstream
-project is not merging changes, including the fix for upstream issue
-[#35](https://github.com/marcfrederick/terraform-provider-porkbun/issues/35) (DNS record creation failing with
-`cannot unmarshal object into ... CreateRecordResponse.id`). See [CHANGELOG.md](CHANGELOG.md) for everything that changed
-since upstream v1.3.3. The fixes were also offered upstream in
-[marcfrederick/terraform-provider-porkbun#54](https://github.com/marcfrederick/terraform-provider-porkbun/pull/54).
-
-The original work is © its authors and, like this fork, is licensed under the
-[Mozilla Public License 2.0](LICENSE). This fork is not affiliated with or endorsed by the upstream author or by
-Porkbun.
-
-Fixes in this fork were developed with the assistance of an AI coding assistant (Claude Code).
-
-### Migrating from `marcfrederick/porkbun`
-
-The resource and data source schemas are compatible, so existing state can be moved to this provider:
-
-1. Change the provider `source` to `mfacenet/porkbun` in `required_providers`.
-2. Run `terraform state replace-provider registry.terraform.io/marcfrederick/porkbun registry.terraform.io/mfacenet/porkbun`.
-3. Run `terraform init -upgrade`, then `terraform plan` and check that it shows no unexpected changes.
-
-`porkbun_dnssec_record` now requires `ds_data`; see [CHANGELOG.md](CHANGELOG.md) for the other behaviour changes.
 
 ## Contributing
 
@@ -84,7 +60,7 @@ Replace `<GOBIN>` with the actual path, which you can find by running `go env GO
 ```hcl
 provider_installation {
   dev_overrides {
-    "registry.terraform.io/mfacenet/porkbun" = "<GOBIN>"
+    "registry.terraform.io/marcfrederick/porkbun" = "<GOBIN>"
   }
   direct {}
 }
@@ -96,8 +72,8 @@ Then, create a new Terraform configuration file (e.g., `main.tf`) with the follo
 terraform {
   required_providers {
     porkbun = {
-      source  = "mfacenet/porkbun"
-      version = ">= 1.4.0"
+      source  = "marcfrederick/porkbun"
+      version = ">= 0.1.0"
     }
   }
 }

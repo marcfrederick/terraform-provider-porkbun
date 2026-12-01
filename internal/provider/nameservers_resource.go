@@ -17,7 +17,7 @@ import (
 
 	"github.com/tuzzmaniandevil/porkbun-go"
 
-	"github.com/mfacenet/terraform-provider-porkbun/internal/util"
+	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 )
 
 var (
