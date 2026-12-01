@@ -111,10 +111,17 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 				},
 			},
 			"prio": schema.Int64Attribute{
-				MarkdownDescription: "The priority of the record for those that support it.",
+				MarkdownDescription: "The priority of the record for those that support it. Changing a non-zero priority back to `0` replaces the record.",
 				Optional:            true,
 				Computed:            true,
 				Default:             int64default.StaticInt64(0),
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.RequiresReplaceIf(
+						prioResetRequiresReplace,
+						"Replaces the record when a non-zero priority is changed back to 0.",
+						"Replaces the record when a non-zero priority is changed back to `0`.",
+					),
+				},
 			},
 			"notes": schema.StringAttribute{
 				MarkdownDescription: "Notes for the DNS record. This is read-only and can only be set from the Porkbun web interface.",
@@ -261,6 +268,17 @@ func (r *DNSRecordResource) ImportState(ctx context.Context, req resource.Import
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
+}
+
+// prioResetRequiresReplace forces a replacement when a non-zero priority is
+// changed back to 0. The edit endpoint keeps the current value of any field
+// that is left out, and the API client omits a zero priority from the request,
+// so an in-place update could never reset it.
+func prioResetRequiresReplace(_ context.Context, req planmodifier.Int64Request, resp *int64planmodifier.RequiresReplaceIfFuncResponse) {
+	if req.StateValue.IsNull() || req.StateValue.IsUnknown() || req.PlanValue.IsUnknown() {
+		return
+	}
+	resp.RequiresReplace = req.StateValue.ValueInt64() != 0 && req.PlanValue.ValueInt64() == 0
 }
 
 // getDNSRecord fetches the DNS record from Porkbun using the domain and record ID.

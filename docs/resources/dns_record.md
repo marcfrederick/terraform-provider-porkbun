@@ -34,7 +34,7 @@ resource "porkbun_dns_record" "example" {
 
 ### Optional
 
-- `prio` (Number) The priority of the record for those that support it.
+- `prio` (Number) The priority of the record for those that support it. Changing a non-zero priority back to `0` replaces the record.
 - `subdomain` (String) The subdomain for the record being created, not including the domain itself. Omit or leave blank to create a record on the root domain. Use * to create a wildcard record.
 - `ttl` (Number) The time to live in seconds for the record. The minimum and the default is 600 seconds.
 

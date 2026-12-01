@@ -133,7 +133,9 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 // returns nil without an error when the account has no such domain.
 func (d *DomainDataSource) findDomain(ctx context.Context, domainName string) (*porkbun.Domain, error) {
 	name := strings.ToLower(strings.TrimSuffix(domainName, "."))
-	domains, err := listDomains(ctx, d.client, porkbun.DomainListOptions{
+	// The exact-match filter returns at most one domain, so a single call is
+	// enough and pagination must not be relied on to terminate.
+	resp, err := d.client.Domains.ListDomains(ctx, &porkbun.DomainListOptions{
 		Domain:        &name,
 		IncludeLabels: porkbun.Yes,
 	})
@@ -141,7 +143,7 @@ func (d *DomainDataSource) findDomain(ctx context.Context, domainName string) (*
 		return nil, err
 	}
 
-	for _, domain := range domains {
+	for _, domain := range resp.Domains {
 		if strings.EqualFold(domain.Domain, name) {
 			return &domain, nil
 		}

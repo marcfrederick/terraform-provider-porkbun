@@ -59,3 +59,13 @@ Required:
 - `flags` (Number) DNSKEY flags field (RFC 4034 §2.1). Common values are `256` (ZSK) and `257` (KSK).
 - `protocol` (Number) DNSSEC protocol value. Must be `3` (DNSSEC).
 - `public_key` (String) Base64‑encoded public key material of the DNSKEY record.
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+terraform import porkbun_dnssec_record.example <domain>:<key_tag>
+```

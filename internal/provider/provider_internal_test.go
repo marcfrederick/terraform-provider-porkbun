@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,6 +125,65 @@ func TestRetryableHTTPClient_readHasNoIdempotencyKey(t *testing.T) {
 		if k != "" {
 			t.Fatalf("request %d: expected no Idempotency-Key on a read, got %q", i, k)
 		}
+	}
+}
+
+func TestRetryableHTTPClient_retriesIdempotencyKeyInUse(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		hits int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		first := hits == 1
+		mu.Unlock()
+		if first {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"status":"ERROR","code":"IDEMPOTENCY_KEY_IN_USE","message":"in flight"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"SUCCESS"}`))
+	}))
+	defer srv.Close()
+
+	doPost(t, srv.URL+"/api/json/v3/dns/create/example.com")
+
+	if hits != 2 {
+		t.Fatalf("expected the in-flight conflict to be retried once (2 requests), got %d", hits)
+	}
+}
+
+func TestRetryableHTTPClient_otherConflictIsNotRetried(t *testing.T) {
+	const body = `{"status":"ERROR","code":"RECORD_CONFLICT","message":"conflict"}`
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	client := newRetryableHTTPClient(3, time.Millisecond, time.Millisecond)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/json/v3/dns/create/example.com", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits != 1 {
+		t.Fatalf("expected an unrelated conflict to be sent once, got %d requests", hits)
+	}
+	if string(got) != body {
+		t.Fatalf("expected the response body to be preserved, got %q", got)
 	}
 }
 

@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -250,6 +252,11 @@ func (p *PorkbunProvider) newRetryableHttpClient(maxRetries int) porkbun.HTTPCli
 func newRetryableHTTPClient(maxRetries int, waitMin, waitMax time.Duration) porkbun.HTTPClient {
 	client := retryablehttp.NewClient()
 	client.RetryMax = maxRetries
+	client.CheckRetry = retryPolicy
+	// go-retryablehttp's default client has no overall timeout, so a stalled
+	// response would hang the apply. A timed-out write is safe to retry
+	// because of its Idempotency-Key.
+	client.HTTPClient.Timeout = porkbun.DefaultTimeout
 	if waitMin > 0 {
 		client.RetryWaitMin = waitMin
 	}
@@ -276,6 +283,27 @@ func (c *idempotencyKeyClient) Do(req *http.Request) (*http.Response, error) {
 	}
 	return c.next.Do(req)
 }
+
+// retryPolicy is go-retryablehttp's default policy, plus a retry when Porkbun
+// answers 409 IDEMPOTENCY_KEY_IN_USE: the first attempt of a write is still
+// running, and a later retry with the same key returns its response.
+func retryPolicy(ctx context.Context, resp *http.Response, err error) (bool, error) {
+	if err == nil && ctx.Err() == nil && resp != nil && resp.StatusCode == http.StatusConflict && resp.Body != nil {
+		// Peek at the body, then put it back for the caller in case this is
+		// some other conflict that must be reported as-is.
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		if readErr == nil && bytes.Contains(body, []byte(errCodeIdempotencyKeyInUse)) {
+			return true, nil
+		}
+	}
+	return retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+}
+
+// errCodeIdempotencyKeyInUse is the error code of the 409 Porkbun returns
+// while the original request for an Idempotency-Key is still in flight.
+const errCodeIdempotencyKeyInUse = "IDEMPOTENCY_KEY_IN_USE"
 
 // isReadOnlyRequest reports whether req calls a Porkbun API method that does
 // not change anything, based on the method segment of the URL path, e.g.

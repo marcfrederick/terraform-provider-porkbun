@@ -15,7 +15,7 @@ Contributions are welcome! If you have suggestions or improvements, please open 
 ### Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform/downloads) >= 1.0
-- [Go](https://golang.org/doc/install) >= 1.23
+- [Go](https://golang.org/doc/install) >= 1.26
 
 ### Building the Provider
 
@@ -45,7 +45,7 @@ export PORKBUN_ACCTEST_DOMAIN="example.com"
 Run the tests with:
 
 ```bash
-make acctest
+make testacc
 ```
 
 > ⚠️ During testing, the provider will create and destroy resources in the domain specified by `PORKBUN_ACCTEST_DOMAIN`.

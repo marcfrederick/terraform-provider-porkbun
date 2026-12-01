@@ -10,10 +10,16 @@ ENHANCEMENTS:
 
 - provider: Send an `Idempotency-Key` with every write request, so retries after timeouts or server errors can no
   longer apply a change twice.
+- provider: API requests now time out after 30 seconds instead of waiting indefinitely on a stalled response.
 - resource/porkbun_dns_record: `subdomain` is now optional and defaults to `""` (the root domain).
 - resource/porkbun_dns_record: Creating a record that already exists now fails with the existing record's import ID.
 - data-source/porkbun_domain: Look the domain up directly instead of listing every domain in the account.
 - Upgrade porkbun-go to v1.1.0 and the minimum Go version to 1.26.
+
+NOTES:
+
+- resource/porkbun_dns_record: Changing a non-zero `prio` back to `0` now replaces the record. The Porkbun edit endpoint
+  keeps the current value of any field that is omitted, and a zero priority cannot be sent explicitly.
 
 BUG FIXES:
 
@@ -28,6 +34,7 @@ BUG FIXES:
   order.
 - resource/porkbun_url_forward: Fix import, which always imported the root-domain forward regardless of the ID given.
 - resource/porkbun_url_forward: Fix replacement on every apply when `subdomain` is omitted.
+- resource/porkbun_url_forward: Fix the documented import ID format (`<domain>:<forward_id>`).
 - data-source/porkbun_domains: Honour `include_labels = false`.
 - provider: Report unexpected provider configuration errors instead of silently continuing with no API client.
 
