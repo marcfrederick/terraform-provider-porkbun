@@ -1,4 +1,4 @@
-module github.com/marcfrederick/terraform-provider-porkbun
+module github.com/mfacenet/terraform-provider-porkbun
 
 go 1.26.2
 

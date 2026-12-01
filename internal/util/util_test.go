@@ -8,7 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
+	"github.com/mfacenet/terraform-provider-porkbun/internal/util"
 )
 
 func TestMustMapToList(t *testing.T) {
