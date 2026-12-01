@@ -3,12 +3,12 @@
 page_title: "porkbun_nameservers Resource - porkbun"
 subcategory: ""
 description: |-
-  Manage custom nameservers for domains registered through Porkbun.
+  Manage custom nameservers for domains registered through Porkbun. Destroying this resource restores Porkbun's default nameservers (curitiba, fortaleza, maceio and salvador.ns.porkbun.com).
 ---
 
 # porkbun_nameservers (Resource)
 
-Manage custom nameservers for domains registered through Porkbun.
+Manage custom nameservers for domains registered through Porkbun. Destroying this resource restores Porkbun's default nameservers (`curitiba`, `fortaleza`, `maceio` and `salvador.ns.porkbun.com`).
 
 ## Example Usage
 
@@ -25,7 +25,7 @@ resource "porkbun_nameservers" "example" {
 ### Required
 
 - `domain` (String) The domain name to manage nameservers for. Must be a domain registered with Porkbun.
-- `nameservers` (List of String) A list of name server host names.
+- `nameservers` (List of String) A list of name server host names. Order is not significant: the registry stores nameservers as a set.
 
 ## Import
 
