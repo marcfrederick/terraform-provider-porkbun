@@ -71,7 +71,7 @@ func (r *DomainNameserversResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 
-	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), &nameservers); err != nil {
+	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), nameservers); err != nil {
 		resp.Diagnostics.AddError("Error Setting Nameservers", err.Error())
 		return
 	}
@@ -110,7 +110,7 @@ func (r *DomainNameserversResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 
-	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), &nameservers); err != nil {
+	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), nameservers); err != nil {
 		resp.Diagnostics.AddError("Error Updating Nameservers", err.Error())
 		return
 	}
@@ -126,7 +126,7 @@ func (r *DomainNameserversResource) Delete(ctx context.Context, req resource.Del
 		return
 	}
 
-	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), &porkbun.NameServers{}); err != nil {
+	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), porkbun.NameServers{}); err != nil {
 		resp.Diagnostics.AddError("Error Deleting Nameservers", err.Error())
 	}
 }
