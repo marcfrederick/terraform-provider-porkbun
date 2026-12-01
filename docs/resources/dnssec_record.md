@@ -32,11 +32,11 @@ resource "porkbun_dnssec_record" "example" {
 ### Required
 
 - `domain` (String) Fully‑qualified domain name (FQDN) whose DNSSEC settings will be managed, for example `example.com`.
+- `ds_data` (Attributes) Delegation‑Signer (DS) record parameters. Required: the Porkbun API needs the key tag, algorithm, digest type and digest for every DNSSEC record, and identifies the record by its key tag. (see [below for nested schema](#nestedatt--ds_data))
 
 ### Optional
 
-- `ds_data` (Attributes) Delegation‑Signer (DS) record parameters. Many registries require DS data to enable DNSSEC, while some ignore or reject it. If your registry returns an error, omit this block and provide `key_data` instead. **At least one of `ds_data` or `key_data` must be supplied.** (see [below for nested schema](#nestedatt--ds_data))
-- `key_data` (Attributes) DNSKEY record data. Some registries accept `key_data` instead of, or in addition to, `ds_data`. If DS records are rejected, try creating DNSSEC with `key_data` only. **At least one of `ds_data` or `key_data` must be supplied.** (see [below for nested schema](#nestedatt--key_data))
+- `key_data` (Attributes) DNSKEY record data, submitted in addition to `ds_data` for registries that accept or require full key data. Registries that do not accept it ignore it. **Note:** The Porkbun API does not return this value, so drift detection for this argument is disabled. (see [below for nested schema](#nestedatt--key_data))
 - `max_sig_life` (Number) Maximum lifetime of a DNSSEC signature (RRSIG), in seconds. **Note:** The Porkbun API does not return this value, so it cannot be read back and drift detection for this argument is disabled.
 
 <a id="nestedatt--ds_data"></a>
@@ -59,3 +59,13 @@ Required:
 - `flags` (Number) DNSKEY flags field (RFC 4034 §2.1). Common values are `256` (ZSK) and `257` (KSK).
 - `protocol` (Number) DNSSEC protocol value. Must be `3` (DNSSEC).
 - `public_key` (String) Base64‑encoded public key material of the DNSKEY record.
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+terraform import porkbun_dnssec_record.example <domain>:<key_tag>
+```

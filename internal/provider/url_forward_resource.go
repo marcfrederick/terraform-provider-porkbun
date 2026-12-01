@@ -3,12 +3,14 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -63,7 +65,9 @@ func (r *URLForwardResource) Schema(ctx context.Context, req resource.SchemaRequ
 			},
 			"subdomain": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "A subdomain that you would like to add URL forwarding for. Leave this blank to forward the root domain.",
+				Computed:            true,
+				Default:             stringdefault.StaticString(""),
+				MarkdownDescription: "A subdomain that you would like to add URL forwarding for. Omit or leave blank to forward the root domain.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -77,9 +81,9 @@ func (r *URLForwardResource) Schema(ctx context.Context, req resource.SchemaRequ
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "The type of forward (temporary, permanent).",
+				MarkdownDescription: "The type of forward (temporary, permanent, masked).",
 				Validators: []validator.String{
-					enumvalidator.Valid(porkbun.Temporary, porkbun.Permanent),
+					enumvalidator.Valid(porkbun.Temporary, porkbun.Permanent, porkbun.Masked),
 				},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -104,7 +108,7 @@ func (r *URLForwardResource) Schema(ctx context.Context, req resource.SchemaRequ
 }
 
 func (r *URLForwardResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	r.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	r.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (r *URLForwardResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -131,22 +135,27 @@ func (r *URLForwardResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 
-	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), data.Subdomain.ValueString())
+	forwards, err := r.listURLForwards(ctx, data.Domain.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Reading URL Forward", err.Error())
 		return
 	}
-	if !ok {
+
+	// Look the forward up by ID: a domain can have several forwards, and
+	// after an import only the ID is known.
+	idx := slices.IndexFunc(forwards, func(f porkbun.URLForwardRecord) bool { return f.ID == data.ID.ValueString() })
+	if idx < 0 {
 		resp.State.RemoveResource(ctx)
 		return
 	}
+	forward := forwards[idx]
 
-	data.ID = types.StringValue(forward.Id)
+	data.ID = types.StringValue(forward.ID)
 	data.Subdomain = types.StringValue(forward.Subdomain)
 	data.Location = types.StringValue(forward.Location)
 	data.Type = types.StringValue(string(forward.Type))
-	data.IncludePath = util.BoolValue(forward.IncludePath, &resp.Diagnostics)
-	data.Wildcard = util.BoolValue(forward.Wildcard, &resp.Diagnostics)
+	data.IncludePath = util.BoolValue(string(forward.IncludePath), &resp.Diagnostics)
+	data.Wildcard = util.BoolValue(string(forward.Wildcard), &resp.Diagnostics)
 
 	if resp.Diagnostics.HasError() {
 		return
@@ -162,17 +171,8 @@ func (r *URLForwardResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 
-	if _, err := r.client.Domains.DeleteDomainUrlForward(ctx, data.Domain.ValueString(), data.ID.ValueString()); err != nil {
-		resp.Diagnostics.AddError("Error Deleting URL Forward for Update", err.Error())
-		return
-	}
-
-	id, err := r.createURLForward(ctx, &data)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Creating URL Forward", err.Error())
-		return
-	}
-	data.ID = types.StringValue(id)
+	// Every configurable attribute requires replacement, so there is nothing
+	// to update in place.
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -184,7 +184,7 @@ func (r *URLForwardResource) Delete(ctx context.Context, req resource.DeleteRequ
 		return
 	}
 
-	if _, err := r.client.Domains.DeleteDomainUrlForward(ctx, data.Domain.ValueString(), data.ID.ValueString()); err != nil {
+	if _, err := r.client.Domains.DeleteURLForward(ctx, data.Domain.ValueString(), data.ID.ValueString()); err != nil {
 		resp.Diagnostics.AddError("Error Deleting URL Forward", err.Error())
 	}
 }
@@ -205,7 +205,7 @@ func (r *URLForwardResource) ImportState(ctx context.Context, req resource.Impor
 
 // createURLForward creates a new URL forward for the specified domain and subdomain.
 func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForwardResourceModel) (string, error) {
-	opts := porkbun.UrlForward{
+	opts := porkbun.URLForward{
 		Subdomain:   data.Subdomain.ValueString(),
 		Location:    data.Location.ValueString(),
 		Type:        porkbun.ForwardType(data.Type.ValueString()),
@@ -213,41 +213,71 @@ func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForw
 		Wildcard:    encodeBool(data.Wildcard.ValueBool()),
 	}
 
-	if _, err := r.client.Domains.AddDomainUrlForward(ctx, data.Domain.ValueString(), &opts); err != nil {
-		return "", err
-	}
+	domain := data.Domain.ValueString()
 
-	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), data.Subdomain.ValueString())
+	// The API does not return the new forward's ID, so note the existing IDs
+	// and pick out the one that appears after the create.
+	before, err := r.listURLForwards(ctx, domain)
 	if err != nil {
 		return "", err
 	}
+
+	if _, err := r.client.Domains.AddURLForward(ctx, domain, &opts); err != nil {
+		return "", err
+	}
+
+	after, err := r.listURLForwards(ctx, domain)
+	if err != nil {
+		return "", err
+	}
+
+	id, ok := findNewURLForward(before, after, &opts)
 	if !ok {
-		return "", fmt.Errorf("URL forward for domain %s and subdomain %s not found after creation", data.Domain.ValueString(), data.Subdomain.ValueString())
+		return "", fmt.Errorf("URL forward for domain %s and subdomain %q not found after creation", domain, opts.Subdomain)
 	}
 
-	return forward.Id, nil
+	return id, nil
 }
 
-// readURLForward retrieves the URL forward for the specified domain and subdomain.
-func (r *URLForwardResource) readURLForward(ctx context.Context, domain, subdomain string) (*porkbun.UrlForwardData, bool, error) {
-	resp, err := r.client.Domains.GetDomainURLForwarding(ctx, domain)
+// listURLForwards retrieves all URL forwards for the specified domain.
+func (r *URLForwardResource) listURLForwards(ctx context.Context, domain string) ([]porkbun.URLForwardRecord, error) {
+	resp, err := r.client.Domains.ListURLForwards(ctx, domain)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed fetching URL forwards for domain %s: %w", domain, err)
+		return nil, fmt.Errorf("failed fetching URL forwards for domain %s: %w", domain, err)
 	}
-
-	for _, forward := range resp.Forwards {
-		if forward.Subdomain == subdomain {
-			return &forward, true, nil
-		}
-	}
-
-	return nil, false, nil
+	return resp.Forwards, nil
 }
 
-// encodeBool converts a boolean value to a string representation.
-func encodeBool(b bool) string {
-	if b {
-		return "yes"
+// findNewURLForward returns the ID of the forward in after that was not in
+// before and matches the requested forward. If none matches exactly it falls
+// back to the only new forward on the same subdomain.
+func findNewURLForward(before, after []porkbun.URLForwardRecord, want *porkbun.URLForward) (string, bool) {
+	existing := make(map[string]struct{}, len(before))
+	for _, f := range before {
+		existing[f.ID] = struct{}{}
 	}
-	return "no"
+
+	var candidates []porkbun.URLForwardRecord
+	for _, f := range after {
+		if _, ok := existing[f.ID]; ok || !strings.EqualFold(f.Subdomain, want.Subdomain) {
+			continue
+		}
+		if f.Location == want.Location {
+			return f.ID, true
+		}
+		candidates = append(candidates, f)
+	}
+
+	if len(candidates) == 1 {
+		return candidates[0].ID, true
+	}
+	return "", false
+}
+
+// encodeBool converts a boolean value to the API's yes/no representation.
+func encodeBool(b bool) porkbun.YesNo {
+	if b {
+		return porkbun.Yes
+	}
+	return porkbun.No
 }

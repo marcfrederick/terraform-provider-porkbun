@@ -30,12 +30,12 @@ resource "porkbun_dns_record" "example" {
 
 - `content` (String) The answer content for the record. Please see the DNS management popup from the domain management console for proper formatting of each record type.
 - `domain` (String) The domain name for which to create the DNS record (e.g., example.com).
-- `subdomain` (String) The subdomain for the record being created, not including the domain itself. Leave blank to create a record on the root domain. Use * to create a wildcard record.
-- `type` (String) The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB).
+- `type` (String) The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB, SSHFP).
 
 ### Optional
 
-- `prio` (Number) The priority of the record for those that support it.
+- `prio` (Number) The priority of the record for those that support it. Changing a non-zero priority back to `0` replaces the record.
+- `subdomain` (String) The subdomain for the record being created, not including the domain itself. Omit or leave blank to create a record on the root domain. Use * to create a wildcard record.
 - `ttl` (Number) The time to live in seconds for the record. The minimum and the default is 600 seconds.
 
 ### Read-Only

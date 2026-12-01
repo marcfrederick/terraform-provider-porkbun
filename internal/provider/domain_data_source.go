@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -91,7 +92,7 @@ func (d *DomainDataSource) Schema(ctx context.Context, req datasource.SchemaRequ
 }
 
 func (d *DomainDataSource) Configure(ctx context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
-	d.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	d.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
@@ -104,7 +105,11 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 
 	domain, err := d.findDomain(ctx, data.Domain.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("Domain Not Found", fmt.Sprintf("Unable to find domain %s: %s", data.Domain.ValueString(), err))
+		resp.Diagnostics.AddError("Error Reading Domain", fmt.Sprintf("Unable to read domain %s: %s", data.Domain.ValueString(), err))
+		return
+	}
+	if domain == nil {
+		resp.Diagnostics.AddError("Domain Not Found", fmt.Sprintf("Domain %s was not found in this Porkbun account.", data.Domain.ValueString()))
 		return
 	}
 
@@ -124,20 +129,27 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// findDomain retrieves the domain information from the Porkbun API.
+// findDomain retrieves the domain information from the Porkbun API. It
+// returns nil without an error when the account has no such domain.
 func (d *DomainDataSource) findDomain(ctx context.Context, domainName string) (*porkbun.Domain, error) {
-	domains, err := listDomains(ctx, d.client)
+	name := strings.ToLower(strings.TrimSuffix(domainName, "."))
+	// The exact-match filter returns at most one domain, so a single call is
+	// enough and pagination must not be relied on to terminate.
+	resp, err := d.client.Domains.ListDomains(ctx, &porkbun.DomainListOptions{
+		Domain:        &name,
+		IncludeLabels: porkbun.Yes,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("error paginating domains: %w", err)
+		return nil, err
 	}
 
-	for _, domain := range domains {
-		if domain.Domain == domainName {
+	for _, domain := range resp.Domains {
+		if strings.EqualFold(domain.Domain, name) {
 			return &domain, nil
 		}
 	}
 
-	return nil, fmt.Errorf("domain %s not found", domainName)
+	return nil, nil
 }
 
 // convertDomainLabelToObjectValue converts a porkbun.Label to a types.ObjectValue.

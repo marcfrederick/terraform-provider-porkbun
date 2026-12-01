@@ -37,7 +37,7 @@ func (d *SSLDataSource) Metadata(ctx context.Context, req datasource.MetadataReq
 
 func (d *SSLDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Retrieve SSL certificate information for domains using Porkbun's free SSL certificates.",
+		MarkdownDescription: "Retrieve SSL certificate information for domains using Porkbun's free SSL certificates. **Note:** the private key is stored in Terraform state; prefer the `porkbun_ssl` ephemeral resource (Terraform 1.10+) to keep it out of state.",
 		Attributes: map[string]schema.Attribute{
 			"domain": schema.StringAttribute{
 				MarkdownDescription: "The domain name for which to retrieve SSL certificate information.",
@@ -61,7 +61,7 @@ func (d *SSLDataSource) Schema(ctx context.Context, req datasource.SchemaRequest
 }
 
 func (d *SSLDataSource) Configure(ctx context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
-	d.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	d.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (d *SSLDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
@@ -73,15 +73,15 @@ func (d *SSLDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 		return
 	}
 
-	sslResp, err := d.client.Ssl.Retrieve(ctx, data.Domain.ValueString())
+	sslResp, err := d.client.SSL.Retrieve(ctx, data.Domain.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to retrieve SSL data: %s", err))
 		return
 	}
 
-	data.CertificateChain = types.StringValue(sslResp.Certificatechain)
-	data.PrivateKey = types.StringValue(sslResp.Privatekey)
-	data.PublicKey = types.StringValue(sslResp.Publickey)
+	data.CertificateChain = types.StringValue(sslResp.CertificateChain)
+	data.PrivateKey = types.StringValue(sslResp.PrivateKey)
+	data.PublicKey = types.StringValue(sslResp.PublicKey)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

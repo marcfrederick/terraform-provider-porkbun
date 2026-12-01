@@ -21,7 +21,7 @@ data "porkbun_domains" "example" {}
 
 ### Optional
 
-- `include_labels` (Boolean) Whether to include labels in the response. Defaults to false.
+- `include_labels` (Boolean) Whether to include labels in the response. Defaults to true; set to false to leave `labels` empty.
 
 ### Read-Only
 

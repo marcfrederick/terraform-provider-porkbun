@@ -31,12 +31,12 @@ resource "porkbun_url_forward" "example" {
 - `domain` (String) The domain name for which to configure URL forwarding (e.g., example.com).
 - `include_path` (Boolean) Whether or not to include the URI path in the redirection.
 - `location` (String) Where you'd like to forward the domain to.
-- `type` (String) The type of forward (temporary, permanent).
+- `type` (String) The type of forward (temporary, permanent, masked).
 - `wildcard` (Boolean) Also forward all subdomains of the domain.
 
 ### Optional
 
-- `subdomain` (String) A subdomain that you would like to add URL forwarding for. Leave this blank to forward the root domain.
+- `subdomain` (String) A subdomain that you would like to add URL forwarding for. Omit or leave blank to forward the root domain.
 
 ### Read-Only
 
@@ -49,5 +49,5 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-terraform import porkbun_url_forward.example <domain>/<forward_id>
+terraform import porkbun_url_forward.example <domain>:<forward_id>
 ```

@@ -99,7 +99,7 @@ func TestAccDNSRecordResource(t *testing.T) {
 	})
 }
 
-func testAccDNSRecordResourceConfig(subdomain, content string, recordType porkbun.DnsRecordType, ttl, prio int) string {
+func testAccDNSRecordResourceConfig(subdomain, content string, recordType porkbun.DNSRecordType, ttl, prio int) string {
 	return fmt.Sprintf(`
 resource "porkbun_dns_record" "test" {
   domain    = %[1]q
@@ -114,7 +114,8 @@ resource "porkbun_dns_record" "test" {
 
 func TestDNSRecordResource_subdomainFromDomain(t *testing.T) {
 	type args struct {
-		name string
+		name   string
+		domain string
 	}
 	tests := []struct {
 		name    string
@@ -122,15 +123,21 @@ func TestDNSRecordResource_subdomainFromDomain(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"simple", args{"example.com"}, "", false},
-		{"subdomain", args{"foo.example.com"}, "foo", false},
-		{"multiple subdomains", args{"foo.bar.example.com"}, "foo.bar", false},
-		{"invalid domain", args{"example"}, "", true},
+		{"simple", args{"example.com", "example.com"}, "", false},
+		{"subdomain", args{"foo.example.com", "example.com"}, "foo", false},
+		{"multiple subdomains", args{"foo.bar.example.com", "example.com"}, "foo.bar", false},
+		{"wildcard", args{"*.example.com", "example.com"}, "*", false},
+		{"multi-label tld apex", args{"example.co.uk", "example.co.uk"}, "", false},
+		{"multi-label tld subdomain", args{"www.example.co.uk", "example.co.uk"}, "www", false},
+		{"case insensitive", args{"WWW.Example.COM", "example.com"}, "WWW", false},
+		{"trailing dot", args{"www.example.com.", "example.com"}, "www", false},
+		{"other domain", args{"www.example.org", "example.com"}, "", true},
+		{"suffix without dot boundary", args{"badexample.com", "example.com"}, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &DNSRecordResource{}
-			got, err := r.subdomainFromDomain(tt.args.name)
+			got, err := r.subdomainFromDomain(tt.args.name, tt.args.domain)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("subdomainFromDomain() error = %v, wantErr %v", err, tt.wantErr)
 				return

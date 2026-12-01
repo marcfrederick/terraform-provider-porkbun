@@ -72,7 +72,7 @@ func TestAccURLForwardResource(t *testing.T) {
 				ResourceName:        "porkbun_url_forward.test",
 				ImportStateIdPrefix: fmt.Sprintf("%s:", testAccDomain()),
 				ImportState:         true,
-				// ImportStateVerify:   true,
+				ImportStateVerify:   true,
 			},
 			// Update and Read testing
 			{

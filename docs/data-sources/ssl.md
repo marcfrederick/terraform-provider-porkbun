@@ -3,12 +3,12 @@
 page_title: "porkbun_ssl Data Source - porkbun"
 subcategory: ""
 description: |-
-  Retrieve SSL certificate information for domains using Porkbun's free SSL certificates.
+  Retrieve SSL certificate information for domains using Porkbun's free SSL certificates. Note: the private key is stored in Terraform state; prefer the porkbun_ssl ephemeral resource (Terraform 1.10+) to keep it out of state.
 ---
 
 # porkbun_ssl (Data Source)
 
-Retrieve SSL certificate information for domains using Porkbun's free SSL certificates.
+Retrieve SSL certificate information for domains using Porkbun's free SSL certificates. **Note:** the private key is stored in Terraform state; prefer the `porkbun_ssl` ephemeral resource (Terraform 1.10+) to keep it out of state.
 
 ## Example Usage
 

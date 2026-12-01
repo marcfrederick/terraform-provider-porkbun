@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -69,11 +71,13 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 				},
 			},
 			"subdomain": schema.StringAttribute{
-				MarkdownDescription: "The subdomain for the record being created, not including the domain itself. Leave blank to create a record on the root domain. Use * to create a wildcard record.",
-				Required:            true,
+				MarkdownDescription: "The subdomain for the record being created, not including the domain itself. Omit or leave blank to create a record on the root domain. Use * to create a wildcard record.",
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString(""),
 			},
 			"type": schema.StringAttribute{
-				MarkdownDescription: "The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB).",
+				MarkdownDescription: "The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB, SSHFP).",
 				Required:            true,
 				Validators: []validator.String{
 					enumvalidator.Valid(
@@ -89,6 +93,7 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 						porkbun.CAA,
 						porkbun.HTTPS,
 						porkbun.SVCB,
+						porkbun.SSHFP,
 					),
 				},
 			},
@@ -106,10 +111,17 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 				},
 			},
 			"prio": schema.Int64Attribute{
-				MarkdownDescription: "The priority of the record for those that support it.",
+				MarkdownDescription: "The priority of the record for those that support it. Changing a non-zero priority back to `0` replaces the record.",
 				Optional:            true,
 				Computed:            true,
 				Default:             int64default.StaticInt64(0),
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.RequiresReplaceIf(
+						prioResetRequiresReplace,
+						"Replaces the record when a non-zero priority is changed back to 0.",
+						"Replaces the record when a non-zero priority is changed back to `0`.",
+					),
+				},
 			},
 			"notes": schema.StringAttribute{
 				MarkdownDescription: "Notes for the DNS record. This is read-only and can only be set from the Porkbun web interface.",
@@ -123,7 +135,7 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 }
 
 func (r *DNSRecordResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	r.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	r.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -133,21 +145,25 @@ func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 
-	record := porkbun.DnsRecord{
+	record := porkbun.DNSRecord{
 		Name:    data.Subdomain.ValueString(),
-		Type:    porkbun.DnsRecordType(data.Type.ValueString()), // guaranteed to be valid by schema validation
+		Type:    porkbun.DNSRecordType(data.Type.ValueString()), // guaranteed to be valid by schema validation
 		Content: data.Content.ValueString(),
-		TTL:     strconv.FormatInt(data.TTL.ValueInt64(), 10),
-		Prio:    strconv.FormatInt(data.Prio.ValueInt64(), 10),
+		TTL:     porkbun.FlexInt64(data.TTL.ValueInt64()),
+		Prio:    porkbun.FlexInt64(data.Prio.ValueInt64()),
 	}
 
-	apiResp, err := r.client.Dns.CreateRecord(ctx, data.Domain.ValueString(), &record)
+	apiResp, err := r.client.DNS.CreateRecord(ctx, data.Domain.ValueString(), &record)
 	if err != nil {
+		if errors.Is(err, errCodeDuplicateRecord) {
+			resp.Diagnostics.AddError("DNS Record Already Exists", r.duplicateRecordDetail(ctx, &data, err))
+			return
+		}
 		resp.Diagnostics.AddError("Error Creating DNS Record", err.Error())
 		return
 	}
 
-	data.ID = types.Int64Value(apiResp.ID)
+	data.ID = types.Int64Value(apiResp.ID.Int64())
 	data.Notes = types.StringValue("") // empty on create
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -174,22 +190,21 @@ func (r *DNSRecordResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	subdomain, err := r.subdomainFromDomain(record.Name)
+	subdomain, err := r.subdomainFromDomain(record.Name, data.Domain.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Parsing Subdomain", err.Error())
 		return
 	}
 
-	data.ID = types.Int64PointerValue(record.ID)
+	data.ID = types.Int64Value(record.ID.Int64())
 	data.Subdomain = types.StringValue(subdomain)
 	data.Type = types.StringValue(string(record.Type))
 	data.Content = types.StringValue(record.Content)
 	data.Notes = types.StringValue(record.Notes)
-	data.TTL = util.Int64Value(record.TTL, &resp.Diagnostics)
-	data.Prio = util.Int64Value(record.Prio, &resp.Diagnostics)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	data.TTL = types.Int64Value(record.TTL.Int64())
+	// The API sends prio as null for record types without a priority;
+	// FlexInt64 decodes that as 0, matching the schema default.
+	data.Prio = types.Int64Value(record.Prio.Int64())
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -201,12 +216,12 @@ func (r *DNSRecordResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 
-	_, err := r.client.Dns.EditRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64(), &porkbun.EditRecord{
+	_, err := r.client.DNS.EditRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64(), &porkbun.EditRecord{
 		Name:    data.Subdomain.ValueString(),
-		Type:    porkbun.DnsRecordType(data.Type.ValueString()), // guaranteed to be valid by schema validation
+		Type:    porkbun.DNSRecordType(data.Type.ValueString()), // guaranteed to be valid by schema validation
 		Content: data.Content.ValueString(),
-		TTL:     strconv.FormatInt(data.TTL.ValueInt64(), 10),
-		Prio:    strconv.FormatInt(data.Prio.ValueInt64(), 10),
+		TTL:     data.TTL.ValueInt64(),
+		Prio:    data.Prio.ValueInt64(),
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Error Updating DNS Record", err.Error())
@@ -223,7 +238,7 @@ func (r *DNSRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 		return
 	}
 
-	if _, err := r.client.Dns.DeleteRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64()); err != nil {
+	if _, err := r.client.DNS.DeleteRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64()); err != nil {
 		resp.Diagnostics.AddError("Error Deleting DNS Record", err.Error())
 		return
 	}
@@ -255,9 +270,23 @@ func (r *DNSRecordResource) ImportState(ctx context.Context, req resource.Import
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 }
 
+// prioResetRequiresReplace forces a replacement when a non-zero priority is
+// changed back to 0. The edit endpoint keeps the current value of any field
+// that is left out, and the API client omits a zero priority from the request,
+// so an in-place update could never reset it.
+func prioResetRequiresReplace(_ context.Context, req planmodifier.Int64Request, resp *int64planmodifier.RequiresReplaceIfFuncResponse) {
+	if req.StateValue.IsNull() || req.StateValue.IsUnknown() || req.PlanValue.IsUnknown() {
+		return
+	}
+	resp.RequiresReplace = req.StateValue.ValueInt64() != 0 && req.PlanValue.ValueInt64() == 0
+}
+
 // getDNSRecord fetches the DNS record from Porkbun using the domain and record ID.
-func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id int64) (*porkbun.DnsRecord, bool, error) {
-	apiResp, err := r.client.Dns.GetRecords(ctx, domain, &id)
+func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id int64) (*porkbun.DNSRecord, bool, error) {
+	apiResp, err := r.client.DNS.GetRecord(ctx, domain, id)
+	if errors.Is(err, porkbun.ErrCodeInvalidRecordID) {
+		return nil, false, nil // record was deleted outside of Terraform
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("error fetching DNS record: %w", err)
 	}
@@ -272,17 +301,54 @@ func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id 
 	}
 }
 
-// subdomainFromDomain extracts the subdomain from the full domain name.
-func (r *DNSRecordResource) subdomainFromDomain(name string) (string, error) {
-	parts := strings.Split(name, ".")
-	if len(parts) < 2 {
-		return "", fmt.Errorf("invalid domain name: %q", name)
+// errCodeDuplicateRecord is returned by /dns/create (HTTP 400) when a record
+// with the same name, type and content already exists. porkbun-go does not
+// define a constant for it yet.
+const errCodeDuplicateRecord porkbun.ErrorCode = "DUPLICATE_RECORD"
+
+// duplicateRecordDetail builds an actionable error message for a
+// DUPLICATE_RECORD response, naming the existing record so it can be
+// imported instead of being created a second time.
+func (r *DNSRecordResource) duplicateRecordDetail(ctx context.Context, data *DNSRecordResourceModel, cause error) string {
+	domain := data.Domain.ValueString()
+	fqdn := domain
+	if sub := data.Subdomain.ValueString(); sub != "" {
+		fqdn = sub + "." + domain
 	}
 
-	subdomain := strings.Join(parts[:len(parts)-2], ".")
-	if subdomain == "" {
+	detail := fmt.Sprintf("Porkbun already has a %s record for %q with this content, so nothing was created. "+
+		"This usually means the record was created by an earlier, interrupted apply or outside of Terraform.",
+		data.Type.ValueString(), fqdn)
+
+	records, err := r.client.DNS.ListRecords(ctx, domain)
+	if err == nil {
+		for _, rec := range records.Records {
+			if strings.EqualFold(rec.Name, fqdn) &&
+				string(rec.Type) == data.Type.ValueString() &&
+				rec.Content == data.Content.ValueString() {
+				return detail + fmt.Sprintf(" Import the existing record to manage it with Terraform, using the import ID %q.",
+					fmt.Sprintf("%s:%d", domain, rec.ID.Int64()))
+			}
+		}
+	}
+
+	return detail + fmt.Sprintf(" Import the existing record (import ID format <domain>:<record_id>) or delete it, then apply again. API error: %s", cause)
+}
+
+// subdomainFromDomain extracts the subdomain from a record's fully-qualified
+// name by stripping the zone's domain. It must not guess the zone from the
+// number of labels, since public suffixes such as "co.uk" span several.
+func (r *DNSRecordResource) subdomainFromDomain(name, domain string) (string, error) {
+	name = strings.TrimSuffix(name, ".")
+	domain = strings.TrimSuffix(domain, ".")
+
+	if strings.EqualFold(name, domain) {
 		return "", nil
 	}
 
-	return subdomain, nil
+	if len(name) > len(domain)+1 && strings.EqualFold(name[len(name)-len(domain)-1:], "."+domain) {
+		return name[:len(name)-len(domain)-1], nil
+	}
+
+	return "", fmt.Errorf("record name %q is not within domain %q", name, domain)
 }
