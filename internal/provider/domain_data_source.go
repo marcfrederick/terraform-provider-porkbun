@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -104,7 +105,11 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 
 	domain, err := d.findDomain(ctx, data.Domain.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("Domain Not Found", fmt.Sprintf("Unable to find domain %s: %s", data.Domain.ValueString(), err))
+		resp.Diagnostics.AddError("Error Reading Domain", fmt.Sprintf("Unable to read domain %s: %s", data.Domain.ValueString(), err))
+		return
+	}
+	if domain == nil {
+		resp.Diagnostics.AddError("Domain Not Found", fmt.Sprintf("Domain %s was not found in this Porkbun account.", data.Domain.ValueString()))
 		return
 	}
 
@@ -124,20 +129,25 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// findDomain retrieves the domain information from the Porkbun API.
+// findDomain retrieves the domain information from the Porkbun API. It
+// returns nil without an error when the account has no such domain.
 func (d *DomainDataSource) findDomain(ctx context.Context, domainName string) (*porkbun.Domain, error) {
-	domains, err := listDomains(ctx, d.client)
+	name := strings.ToLower(strings.TrimSuffix(domainName, "."))
+	domains, err := listDomains(ctx, d.client, porkbun.DomainListOptions{
+		Domain:        &name,
+		IncludeLabels: porkbun.Yes,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("error paginating domains: %w", err)
+		return nil, err
 	}
 
 	for _, domain := range domains {
-		if domain.Domain == domainName {
+		if strings.EqualFold(domain.Domain, name) {
 			return &domain, nil
 		}
 	}
 
-	return nil, fmt.Errorf("domain %s not found", domainName)
+	return nil, nil
 }
 
 // convertDomainLabelToObjectValue converts a porkbun.Label to a types.ObjectValue.

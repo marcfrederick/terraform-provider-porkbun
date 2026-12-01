@@ -62,7 +62,7 @@ func (d *DomainsDataSource) Schema(ctx context.Context, req datasource.SchemaReq
 				},
 			},
 			"include_labels": schema.BoolAttribute{
-				MarkdownDescription: "Whether to include labels in the response. Defaults to false.",
+				MarkdownDescription: "Whether to include labels in the response. Defaults to true; set to false to leave `labels` empty.",
 				Optional:            true,
 			},
 		},
@@ -82,7 +82,12 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	domains, err := listDomains(ctx, d.client)
+	opts := porkbun.DomainListOptions{IncludeLabels: porkbun.Yes}
+	if !data.IncludeLabels.IsNull() && !data.IncludeLabels.ValueBool() {
+		opts.IncludeLabels = porkbun.No
+	}
+
+	domains, err := listDomains(ctx, d.client, opts)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Listing Domains", err.Error())
 		return
@@ -96,12 +101,10 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// listDomains retrieves the list of domains from the Porkbun API.
-func listDomains(ctx context.Context, client *porkbun.Client) ([]porkbun.Domain, error) {
+// listDomains retrieves all domains matching opts from the Porkbun API,
+// following pagination. opts.Start is managed by this function.
+func listDomains(ctx context.Context, client *porkbun.Client, opts porkbun.DomainListOptions) ([]porkbun.Domain, error) {
 	var start int64
-	opts := porkbun.DomainListOptions{
-		IncludeLabels: porkbun.Yes,
-	}
 
 	var result []porkbun.Domain
 	for {
