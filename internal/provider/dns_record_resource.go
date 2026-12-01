@@ -125,7 +125,7 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 }
 
 func (r *DNSRecordResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	r.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	r.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

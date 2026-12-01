@@ -2,8 +2,12 @@ package provider
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -212,7 +216,7 @@ func New(version string) func() provider.Provider {
 //
 // It returns nil if the provider data is nil or if the type assertion fails.
 // In case of an error, it adds an error to the diagnostics.
-func getPorkbunClient(providerData any, diagnostics diag.Diagnostics) *porkbun.Client {
+func getPorkbunClient(providerData any, diagnostics *diag.Diagnostics) *porkbun.Client {
 	if providerData == nil {
 		return nil
 	}
@@ -231,7 +235,71 @@ func getPorkbunClient(providerData any, diagnostics diag.Diagnostics) *porkbun.C
 
 // newRetryableHttpClient creates a porkbun.HTTPClient with retry capabilities.
 func (p *PorkbunProvider) newRetryableHttpClient(maxRetries int) porkbun.HTTPClient {
-	retryableHttpClient := retryablehttp.NewClient()
-	retryableHttpClient.RetryMax = maxRetries
-	return retryableHttpClient.StandardClient()
+	return newRetryableHTTPClient(maxRetries, 0, 0)
+}
+
+// newRetryableHTTPClient creates a retrying porkbun.HTTPClient. Zero wait
+// bounds keep go-retryablehttp's defaults.
+//
+// Every Porkbun API call is a POST, including non-idempotent ones such as
+// /dns/create. Retrying one after a timeout or a 5xx could apply it twice,
+// e.g. create a second DNS record that Terraform never tracks. Write requests
+// therefore carry an Idempotency-Key that every retry of that request reuses:
+// Porkbun then returns the original response instead of repeating the
+// operation.
+func newRetryableHTTPClient(maxRetries int, waitMin, waitMax time.Duration) porkbun.HTTPClient {
+	client := retryablehttp.NewClient()
+	client.RetryMax = maxRetries
+	if waitMin > 0 {
+		client.RetryWaitMin = waitMin
+	}
+	if waitMax > 0 {
+		client.RetryWaitMax = waitMax
+	}
+	return &idempotencyKeyClient{next: client.StandardClient()}
+}
+
+// idempotencyKeyHeader is the request header Porkbun uses to deduplicate
+// retried writes for 24 hours.
+const idempotencyKeyHeader = "Idempotency-Key"
+
+// idempotencyKeyClient adds an Idempotency-Key to each write request before
+// handing it to the retrying client, so that all retries share one key.
+type idempotencyKeyClient struct {
+	next porkbun.HTTPClient
+}
+
+func (c *idempotencyKeyClient) Do(req *http.Request) (*http.Response, error) {
+	if !isReadOnlyRequest(req) && req.Header.Get(idempotencyKeyHeader) == "" {
+		req = req.Clone(req.Context())
+		req.Header.Set(idempotencyKeyHeader, rand.Text())
+	}
+	return c.next.Do(req)
+}
+
+// isReadOnlyRequest reports whether req calls a Porkbun API method that does
+// not change anything, based on the method segment of the URL path, e.g.
+// "/api/json/v3/dns/retrieve/example.com" or "/api/json/v3/ping".
+func isReadOnlyRequest(req *http.Request) bool {
+	if req == nil || req.URL == nil {
+		return false
+	}
+
+	_, rest, ok := strings.Cut(req.URL.Path, "/v3/")
+	if !ok {
+		return false
+	}
+
+	segments := strings.Split(strings.Trim(rest, "/"), "/")
+	method := segments[0]
+	if len(segments) > 1 {
+		method = segments[1]
+	}
+
+	for _, prefix := range []string{"retrieve", "get", "list", "ping"} {
+		if strings.HasPrefix(method, prefix) {
+			return true
+		}
+	}
+	return false
 }
