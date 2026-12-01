@@ -25,7 +25,9 @@ BUG FIXES:
 
 - resource/porkbun_dns_record: Fix `cannot unmarshal object into ... CreateRecordResponse.id` when creating records (#35).
 - resource/porkbun_dns_record: Fix permanent `subdomain` drift for domains under multi-label suffixes such as `.co.uk`.
-- resource/porkbun_dnssec_record: Fix a provider crash when only `key_data` is configured.
+- resource/porkbun_dnssec_record: `ds_data` is now required, as it is by the Porkbun API. A record configured with only
+  `key_data` could not be created and crashed the provider on refresh; `key_data` remains available alongside
+  `ds_data`.
 - resource/porkbun_dnssec_record: Stop sending `maxSigLife: 0` when `max_sig_life` is not set.
 - resource/porkbun_nameservers: Fix `terraform destroy`, which always failed; destroying now restores Porkbun's default
   nameservers.

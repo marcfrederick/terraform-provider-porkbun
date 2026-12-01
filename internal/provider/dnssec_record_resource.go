@@ -2,16 +2,12 @@ package provider
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
-	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -88,8 +84,8 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"ds_data": schema.SingleNestedAttribute{
-				MarkdownDescription: "Delegation‑Signer (DS) record parameters. Many registries require DS data to enable DNSSEC, while some ignore or reject it. If your registry returns an error, omit this block and provide `key_data` instead. **At least one of `ds_data` or `key_data` must be supplied.**",
-				Optional:            true,
+				MarkdownDescription: "Delegation‑Signer (DS) record parameters. Required: the Porkbun API needs the key tag, algorithm, digest type and digest for every DNSSEC record, and identifies the record by its key tag.",
+				Required:            true,
 				Attributes: map[string]schema.Attribute{
 					"key_tag": schema.StringAttribute{
 						Required:            true,
@@ -132,18 +128,12 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 						MarkdownDescription: "Digest (hash) of the DNSKEY record, encoded in hexadecimal. Length and contents depend on `digest_type`.",
 					},
 				},
-				Validators: []validator.Object{
-					objectvalidator.AtLeastOneOf(
-						path.MatchRoot("ds_data"),
-						path.MatchRoot("key_data"),
-					),
-				},
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.RequiresReplace(),
 				},
 			},
 			"key_data": schema.SingleNestedAttribute{
-				MarkdownDescription: "DNSKEY record data. Some registries accept `key_data` instead of, or in addition to, `ds_data`. If DS records are rejected, try creating DNSSEC with `key_data` only. **At least one of `ds_data` or `key_data` must be supplied.**",
+				MarkdownDescription: "DNSKEY record data, submitted in addition to `ds_data` for registries that accept or require full key data. Registries that do not accept it ignore it. **Note:** The Porkbun API does not return this value, so drift detection for this argument is disabled.",
 				Optional:            true,
 				Attributes: map[string]schema.Attribute{
 					"flags": schema.Int64Attribute{
@@ -181,12 +171,6 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 						Required:            true,
 						MarkdownDescription: "Base64‑encoded public key material of the DNSKEY record.",
 					},
-				},
-				Validators: []validator.Object{
-					objectvalidator.AtLeastOneOf(
-						path.MatchRoot("ds_data"),
-						path.MatchRoot("key_data"),
-					),
 				},
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.RequiresReplace(),
@@ -261,10 +245,7 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 
-	// Only refresh ds_data when it is managed (configured, or being imported).
-	// For a key_data-only record the registry derives DS data itself, and
-	// writing it into state would plan a replacement on every run.
-	if data.DSData != nil && dnssecRecord.Alg != "" {
+	if dnssecRecord.Alg != "" {
 		data.DSData = &DNSSECDSDataModel{
 			KeyTag:     types.StringValue(dnssecRecord.KeyTag),
 			Algorithm:  util.Int64Value(string(dnssecRecord.Alg), &resp.Diagnostics),
@@ -330,62 +311,15 @@ func (r *DNSSECRecordResource) ImportState(ctx context.Context, req resource.Imp
 	})...)
 }
 
-// keyTag returns the key tag that identifies this record in the Porkbun API:
-// the one given in ds_data, or else the one computed from key_data.
+// keyTag returns the ds_data key tag, which identifies this record in the
+// Porkbun API. ds_data is required by the schema, but state written by an
+// older provider version could lack it, and that must not be dereferenced.
 func (m *DNSSECRecordResourceModel) keyTag() (string, error) {
-	if m.DSData != nil && m.DSData.KeyTag.ValueString() != "" {
-		return m.DSData.KeyTag.ValueString(), nil
+	if m.DSData == nil || m.DSData.KeyTag.ValueString() == "" {
+		return "", errors.New("ds_data.key_tag is not set, so the DNSSEC record cannot be identified. " +
+			"Remove the resource from state and import it as <domain>:<key_tag>")
 	}
-
-	if m.KeyData != nil {
-		tag, err := dnskeyKeyTag(
-			m.KeyData.Flags.ValueInt64(),
-			m.KeyData.Protocol.ValueInt64(),
-			m.KeyData.Algorithm.ValueInt64(),
-			m.KeyData.PublicKey.ValueString(),
-		)
-		if err != nil {
-			return "", fmt.Errorf("computing key tag from key_data: %w", err)
-		}
-		return strconv.FormatUint(uint64(tag), 10), nil
-	}
-
-	return "", errors.New("neither ds_data.key_tag nor key_data is set, so the DNSSEC record cannot be identified")
-}
-
-// dnskeyKeyTag computes the key tag of a DNSKEY record as defined in
-// RFC 4034, Appendix B. publicKey is the base64-encoded key material.
-func dnskeyKeyTag(flags, protocol, algorithm int64, publicKey string) (uint16, error) {
-	key, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(publicKey), ""))
-	if err != nil {
-		return 0, fmt.Errorf("public_key is not valid base64: %w", err)
-	}
-
-	// Algorithm 1 (RSA/MD5) uses the most significant 16 of the least
-	// significant 24 bits of the modulus instead (RFC 4034, Appendix B.1).
-	if algorithm == 1 {
-		if len(key) < 3 {
-			return 0, errors.New("public_key is too short for an RSA/MD5 key")
-		}
-		return binary.BigEndian.Uint16(key[len(key)-3 : len(key)-1]), nil
-	}
-
-	rdata := make([]byte, 4, 4+len(key))
-	binary.BigEndian.PutUint16(rdata[0:2], uint16(flags))
-	rdata[2] = byte(protocol)
-	rdata[3] = byte(algorithm)
-	rdata = append(rdata, key...)
-
-	var ac uint32
-	for i, b := range rdata {
-		if i&1 == 1 {
-			ac += uint32(b)
-		} else {
-			ac += uint32(b) << 8
-		}
-	}
-	ac += (ac >> 16) & 0xFFFF
-	return uint16(ac & 0xFFFF), nil
+	return m.DSData.KeyTag.ValueString(), nil
 }
 
 // readDNSSECRecord retrieves the DNSSEC record for the specified domain and key tag.
