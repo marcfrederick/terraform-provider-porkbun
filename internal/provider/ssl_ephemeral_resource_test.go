@@ -15,6 +15,9 @@ import (
 )
 
 func TestAccSSLEphemeralResource(t *testing.T) {
+	// FIXME
+	t.Skipf("The SSL certificate is not ready for the ACCTEST domain.")
+
 	resource.Test(t, resource.TestCase{
 		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
 			tfversion.SkipBelow(tfversion.Version1_10_0),

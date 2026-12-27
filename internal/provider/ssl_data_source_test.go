@@ -12,6 +12,9 @@ import (
 )
 
 func TestAccSSLDataSource(t *testing.T) {
+	// FIXME
+	t.Skipf("The SSL certificate is not ready for the ACCTEST domain.")
+
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
