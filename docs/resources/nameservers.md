@@ -4,11 +4,14 @@ page_title: "porkbun_nameservers Resource - porkbun"
 subcategory: ""
 description: |-
   Manage custom nameservers for domains registered through Porkbun.
+  Destroying this resource removes it from Terraform state and leaves the domain's nameservers unchanged. Terraform does not restore the previous nameservers or Porkbun's defaults.
 ---
 
 # porkbun_nameservers (Resource)
 
 Manage custom nameservers for domains registered through Porkbun.
+
+Destroying this resource removes it from Terraform state and leaves the domain's nameservers unchanged. Terraform does not restore the previous nameservers or Porkbun's defaults.
 
 ## Example Usage
 

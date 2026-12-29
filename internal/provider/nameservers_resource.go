@@ -39,7 +39,9 @@ func (r *DomainNameserversResource) Metadata(ctx context.Context, req resource.M
 
 func (r *DomainNameserversResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manage custom nameservers for domains registered through Porkbun.",
+		MarkdownDescription: "Manage custom nameservers for domains registered through Porkbun.\n\n" +
+			"Destroying this resource removes it from Terraform state and leaves the domain's nameservers unchanged. " +
+			"Terraform does not restore the previous nameservers or Porkbun's defaults.",
 		Attributes: map[string]schema.Attribute{
 			"domain": schema.StringAttribute{
 				MarkdownDescription: "The domain name to manage nameservers for. Must be a domain registered with Porkbun.",
