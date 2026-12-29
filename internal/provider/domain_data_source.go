@@ -91,7 +91,7 @@ func (d *DomainDataSource) Schema(ctx context.Context, req datasource.SchemaRequ
 }
 
 func (d *DomainDataSource) Configure(ctx context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
-	d.client = getPorkbunClient(req.ProviderData, resp.Diagnostics)
+	d.client = getPorkbunClient(req.ProviderData, &resp.Diagnostics)
 }
 
 func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
