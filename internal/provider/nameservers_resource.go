@@ -2,12 +2,17 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
@@ -44,11 +49,14 @@ func (r *DomainNameserversResource) Schema(ctx context.Context, req resource.Sch
 			"Terraform does not restore the previous nameservers or Porkbun's defaults.",
 		Attributes: map[string]schema.Attribute{
 			"domain": schema.StringAttribute{
-				MarkdownDescription: "The domain name to manage nameservers for. Must be a domain registered with Porkbun.",
+				MarkdownDescription: "The domain name to manage nameservers for. Must be a domain registered with Porkbun. Changing the domain replaces this resource.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"nameservers": schema.ListAttribute{
-				MarkdownDescription: "A list of name server host names.",
+				MarkdownDescription: "Nameserver hostnames. Refresh preserves the configured order when Porkbun returns the same nameservers in a different order.",
 				ElementType:         types.StringType,
 				Required:            true,
 			},
@@ -78,7 +86,6 @@ func (r *DomainNameserversResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 
-	data.Nameservers = util.MustMapToList(nameservers, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -90,12 +97,26 @@ func (r *DomainNameserversResource) Read(ctx context.Context, req resource.ReadR
 	}
 
 	nsResp, err := r.client.Domains.GetNameServers(ctx, data.Domain.ValueString())
+	if errors.Is(err, porkbun.ErrCodeDomainNotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	}
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Reading Nameservers", err)
 		return
 	}
 
-	data.Nameservers = util.MustMapToList(nsResp.NS, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
+	// The registry returns nameservers in no particular order. Keep the order
+	// from state when the set is unchanged, so a reordering is not drift.
+	current, err := extractNameservers(data.Nameservers)
+	if err != nil {
+		resp.Diagnostics.AddError("Error Extracting Nameservers", err.Error())
+		return
+	}
+	if data.Nameservers.IsNull() || !sameNameserverSet(current, nsResp.NS) {
+		data.Nameservers = util.MustMapToList(nsResp.NS, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
+	}
+
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -117,7 +138,6 @@ func (r *DomainNameserversResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 
-	data.Nameservers = util.MustMapToList(nameservers, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -144,4 +164,16 @@ func extractNameservers(list types.List) (porkbun.NameServers, error) {
 	return result, nil
 }
 
-// listOfStringsToList converts a slice of strings to a types.List.
+// sameNameserverSet reports whether a and b hold the same nameservers,
+// ignoring order, case and a trailing dot.
+func sameNameserverSet(a, b []string) bool {
+	normalize := func(in []string) []string {
+		out := make([]string, len(in))
+		for i, ns := range in {
+			out[i] = strings.ToLower(strings.TrimSuffix(ns, "."))
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(normalize(a), normalize(b))
+}
