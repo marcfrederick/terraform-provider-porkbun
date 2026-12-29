@@ -30,7 +30,7 @@ resource "porkbun_dns_record" "example" {
 
 - `content` (String) The answer content for the record. Please see the DNS management popup from the domain management console for proper formatting of each record type.
 - `domain` (String) The domain name for which to create the DNS record (e.g., example.com).
-- `type` (String) The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB).
+- `type` (String) The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB, SSHFP).
 
 ### Optional
 

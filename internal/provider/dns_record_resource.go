@@ -77,7 +77,7 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 				Default:             stringdefault.StaticString(""),
 			},
 			"type": schema.StringAttribute{
-				MarkdownDescription: "The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB).",
+				MarkdownDescription: "The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB, SSHFP).",
 				Required:            true,
 				Validators: []validator.String{
 					enumvalidator.Valid(
@@ -93,6 +93,7 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 						porkbun.CAA,
 						porkbun.HTTPS,
 						porkbun.SVCB,
+						porkbun.SSHFP,
 					),
 				},
 			},

@@ -62,7 +62,7 @@ func (d *DomainsDataSource) Schema(ctx context.Context, req datasource.SchemaReq
 				},
 			},
 			"include_labels": schema.BoolAttribute{
-				MarkdownDescription: "Whether to include labels in the response. Defaults to false.",
+				MarkdownDescription: "Whether to include labels in the response. Defaults to true. Set to false to leave `labels` empty.",
 				Optional:            true,
 			},
 		},
@@ -82,7 +82,7 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	domains, err := listDomains(ctx, d.client)
+	domains, err := listDomains(ctx, d.client, data.IncludeLabels)
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Listing Domains", err)
 		return
@@ -96,12 +96,14 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// listDomains retrieves the list of domains from the Porkbun API.
-func listDomains(ctx context.Context, client *porkbun.Client) ([]porkbun.Domain, error) {
-	start := 0
-	opts := porkbun.DomainListOptions{
-		IncludeLabels: porkbun.Yes,
+// listDomains requests labels by default to preserve existing output.
+func listDomains(ctx context.Context, client *porkbun.Client, includeLabels types.Bool) ([]porkbun.Domain, error) {
+	opts := porkbun.DomainListOptions{IncludeLabels: porkbun.Yes}
+	if !includeLabels.IsNull() && !includeLabels.ValueBool() {
+		opts.IncludeLabels = porkbun.No
 	}
+
+	var start int64
 
 	var result []porkbun.Domain
 	for {
@@ -109,7 +111,7 @@ func listDomains(ctx context.Context, client *porkbun.Client) ([]porkbun.Domain,
 			return nil, fmt.Errorf("context error: %w", ctx.Err())
 		}
 
-		opts.Start = porkbun.Ptr(int64(start))
+		opts.Start = &start
 
 		resp, err := client.Domains.ListDomains(ctx, &opts)
 		if err != nil {
@@ -121,7 +123,7 @@ func listDomains(ctx context.Context, client *porkbun.Client) ([]porkbun.Domain,
 		}
 
 		result = append(result, resp.Domains...)
-		start += len(resp.Domains)
+		start += int64(len(resp.Domains))
 	}
 
 	return result, nil
