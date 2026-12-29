@@ -156,7 +156,16 @@ func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 
-	data.ID = types.Int64Value(apiResp.ID.Int64())
+	id := apiResp.ID.Int64()
+	if id <= 0 {
+		resp.Diagnostics.AddError(
+			"Invalid DNS Record ID",
+			"Porkbun reported success without returning a valid record ID. Check whether the record exists before retrying.",
+		)
+		return
+	}
+
+	data.ID = types.Int64Value(id)
 	data.Notes = types.StringValue("") // empty on create
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
