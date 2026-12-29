@@ -1,5 +1,17 @@
 ## 1.3.3 (unreleased)
 
+> As of this release, destroying `porkbun_nameservers` leaves the domain's nameservers unchanged.
+
+FEATURES:
+
+- provider: Add Porkbun API error codes and suggested actions to error messages when available.
+- data-source/porkbun_domain: Fetch the requested domain directly instead of listing all domains in the account.
+
+BUG FIXES:
+
+- provider: Preserve the HTTP status and request details when Porkbun returns no API error code.
+- resource/porkbun_dns_record: Fix an issue where `prio` could not be reset to zero for MX and SRV records.
+
 ## 1.3.2 (2026-04-26)
 
 BUG FIXES:
