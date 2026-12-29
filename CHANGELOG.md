@@ -1,4 +1,6 @@
-## 1.4.0 (unreleased)
+## 1.4.1 (unreleased)
+
+## 1.4.0 (2026-12-29)
 
 > As of this release, destroying `porkbun_nameservers` leaves the domain's nameservers unchanged.
 
@@ -7,6 +9,7 @@ FEATURES:
 - provider: Add Porkbun API error codes and suggested actions to error messages when available.
 - data-source/porkbun_domain: Fetch the requested domain directly instead of listing all domains in the account.
 - resource/porkbun_dns_record: Support `SSHFP` records and allow omitting `subdomain` for root records.
+- resource/porkbun_dnssec_record: Support DNSSEC algorithm 7 (RSASHA1-NSEC3-SHA1).
 - resource/porkbun_url_forward: Support masked forwards.
 
 BUG FIXES:
@@ -16,6 +19,7 @@ BUG FIXES:
 - data-source/porkbun_domains: Honor `include_labels = false`. Labels remain enabled by default.
 - resource/porkbun_dns_record: Fix subdomain detection for domains such as `example.co.uk`.
 - resource/porkbun_dns_record: Handle externally deleted records and suggest import IDs for duplicate records.
+- resource/porkbun_dns_record: Reject missing or invalid record IDs before writing state after creation (#35).
 - resource/porkbun_dns_record: Fix an issue where `prio` could not be reset to zero for MX and SRV records.
 - resource/porkbun_dnssec_record: Fix validation to require `ds_data` even when `key_data` is set. Porkbun requires
   the DS fields to create a record.
