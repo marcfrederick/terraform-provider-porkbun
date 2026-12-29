@@ -2,13 +2,12 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
-	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -85,8 +84,8 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"ds_data": schema.SingleNestedAttribute{
-				MarkdownDescription: "Delegation‑Signer (DS) record parameters. Many registries require DS data to enable DNSSEC, while some ignore or reject it. If your registry returns an error, omit this block and provide `key_data` instead. **At least one of `ds_data` or `key_data` must be supplied.**",
-				Optional:            true,
+				MarkdownDescription: "Delegation signer (DS) record parameters. Porkbun identifies the record by its key tag.",
+				Required:            true,
 				Attributes: map[string]schema.Attribute{
 					"key_tag": schema.StringAttribute{
 						Required:            true,
@@ -101,6 +100,7 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 								porkbun.DNSSECAlgorithmDSASHA1,
 								porkbun.DNSSECAlgorithmRSASHA1,
 								porkbun.DNSSECAlgorithmDSANSEC3SHA1,
+								porkbun.DNSSECAlgorithmRSASHA1NSEC3,
 								porkbun.DNSSECAlgorithmRSASHA256,
 								porkbun.DNSSECAlgorithmRSASHA512,
 								porkbun.DNSSECAlgorithmECCGOST,
@@ -128,18 +128,12 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 						MarkdownDescription: "Digest (hash) of the DNSKEY record, encoded in hexadecimal. Length and contents depend on `digest_type`.",
 					},
 				},
-				Validators: []validator.Object{
-					objectvalidator.AtLeastOneOf(
-						path.MatchRoot("ds_data"),
-						path.MatchRoot("key_data"),
-					),
-				},
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.RequiresReplace(),
 				},
 			},
 			"key_data": schema.SingleNestedAttribute{
-				MarkdownDescription: "DNSKEY record data. Some registries accept `key_data` instead of, or in addition to, `ds_data`. If DS records are rejected, try creating DNSSEC with `key_data` only. **At least one of `ds_data` or `key_data` must be supplied.**",
+				MarkdownDescription: "Optional DNSKEY record data submitted alongside `ds_data`. **Note:** The Porkbun API does not return this value, so drift detection for this argument is disabled.",
 				Optional:            true,
 				Attributes: map[string]schema.Attribute{
 					"flags": schema.Int64Attribute{
@@ -162,6 +156,7 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 								porkbun.DNSSECAlgorithmDSASHA1,
 								porkbun.DNSSECAlgorithmRSASHA1,
 								porkbun.DNSSECAlgorithmDSANSEC3SHA1,
+								porkbun.DNSSECAlgorithmRSASHA1NSEC3,
 								porkbun.DNSSECAlgorithmRSASHA256,
 								porkbun.DNSSECAlgorithmRSASHA512,
 								porkbun.DNSSECAlgorithmECCGOST,
@@ -176,12 +171,6 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 						Required:            true,
 						MarkdownDescription: "Base64‑encoded public key material of the DNSKEY record.",
 					},
-				},
-				Validators: []validator.Object{
-					objectvalidator.AtLeastOneOf(
-						path.MatchRoot("ds_data"),
-						path.MatchRoot("key_data"),
-					),
 				},
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.RequiresReplace(),
@@ -203,15 +192,20 @@ func (r *DNSSECRecordResource) Create(ctx context.Context, req resource.CreateRe
 	}
 
 	dnssecRecord := porkbun.DNSSECRecord{}
-	maxSigLife := strconv.FormatInt(data.MaxSigLife.ValueInt64(), 10)
-	dnssecRecord.MaxSigLife = &maxSigLife
-
-	if data.DSData != nil {
-		dnssecRecord.KeyTag = data.DSData.KeyTag.ValueString()
-		dnssecRecord.Alg = porkbun.DNSSECAlgorithm(strconv.FormatInt(data.DSData.Algorithm.ValueInt64(), 10))
-		dnssecRecord.DigestType = porkbun.DNSSECDigestType(strconv.FormatInt(data.DSData.DigestType.ValueInt64(), 10))
-		dnssecRecord.Digest = data.DSData.Digest.ValueString()
+	if !data.MaxSigLife.IsNull() {
+		maxSigLife := strconv.FormatInt(data.MaxSigLife.ValueInt64(), 10)
+		dnssecRecord.MaxSigLife = &maxSigLife
 	}
+
+	keyTag, err := data.keyTag()
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid DNSSEC Record", "Set ds_data.key_tag to a non-empty key tag.")
+		return
+	}
+	dnssecRecord.KeyTag = keyTag
+	dnssecRecord.Alg = porkbun.DNSSECAlgorithm(strconv.FormatInt(data.DSData.Algorithm.ValueInt64(), 10))
+	dnssecRecord.DigestType = porkbun.DNSSECDigestType(strconv.FormatInt(data.DSData.DigestType.ValueInt64(), 10))
+	dnssecRecord.Digest = data.DSData.Digest.ValueString()
 
 	if data.KeyData != nil {
 		flags := strconv.FormatInt(data.KeyData.Flags.ValueInt64(), 10)
@@ -238,9 +232,13 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 
-	// FIXME: Some TLDs allow DNSSEC without ds_data and thus key_tag. Figure
-	//        out how the Porkbun API handles this and update the code accordingly.
-	dnssecRecord, ok, err := r.readDNSSECRecord(ctx, data.Domain.ValueString(), data.DSData.KeyTag.ValueString())
+	keyTag, err := data.keyTag()
+	if err != nil {
+		addAPIDiagnostics(&resp.Diagnostics, "Error Reading DNSSEC", err)
+		return
+	}
+
+	dnssecRecord, ok, err := r.readDNSSECRecord(ctx, data.Domain.ValueString(), keyTag)
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Reading DNSSEC", err)
 		return
@@ -259,22 +257,8 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 		}
 	}
 
-	if dnssecRecord.KeyDataFlags != nil {
-		var algorithm types.Int64
-		if dnssecRecord.KeyDataAlgo != nil {
-			algo := string(*dnssecRecord.KeyDataAlgo)
-			algorithm = util.Int64Value(algo, &resp.Diagnostics)
-		} else {
-			algorithm = types.Int64Null()
-		}
-
-		data.KeyData = &DNSSECKeyDataModel{
-			Flags:     util.Int64PointerValue(dnssecRecord.KeyDataFlags, &resp.Diagnostics),
-			Protocol:  util.Int64PointerValue(dnssecRecord.KeyDataProtocol, &resp.Diagnostics),
-			Algorithm: algorithm,
-			PublicKey: types.StringPointerValue(dnssecRecord.KeyDataPubKey),
-		}
-	}
+	// key_data is never returned by the API (the KeyData* fields are
+	// create-only), so the configured value is kept as-is.
 
 	if resp.Diagnostics.HasError() {
 		return
@@ -302,7 +286,13 @@ func (r *DNSSECRecordResource) Delete(ctx context.Context, req resource.DeleteRe
 		return
 	}
 
-	if _, err := r.client.DNS.DeleteDNSSECRecord(ctx, data.Domain.ValueString(), data.DSData.KeyTag.ValueString()); err != nil {
+	keyTag, err := data.keyTag()
+	if err != nil {
+		addAPIDiagnostics(&resp.Diagnostics, "Error Deleting DNSSEC", err)
+		return
+	}
+
+	if _, err := r.client.DNS.DeleteDNSSECRecord(ctx, data.Domain.ValueString(), keyTag); err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Deleting DNSSEC", err)
 		return
 	}
@@ -322,6 +312,17 @@ func (r *DNSSECRecordResource) ImportState(ctx context.Context, req resource.Imp
 			KeyTag: types.StringValue(idParts[1]),
 		},
 	})...)
+}
+
+// keyTag returns the ds_data key tag, which identifies this record in the
+// Porkbun API. ds_data is required by the schema, but state written by an
+// older provider version could lack it, and that must not be dereferenced.
+func (m *DNSSECRecordResourceModel) keyTag() (string, error) {
+	if m.DSData == nil || m.DSData.KeyTag.ValueString() == "" {
+		return "", errors.New("ds_data.key_tag is not set, so the DNSSEC record cannot be identified. " +
+			"Verify the key tag in Porkbun before reimporting the record as <domain>:<key_tag>")
+	}
+	return m.DSData.KeyTag.ValueString(), nil
 }
 
 // readDNSSECRecord retrieves the DNSSEC record for the specified domain and key tag.

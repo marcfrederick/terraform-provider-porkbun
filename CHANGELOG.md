@@ -1,4 +1,4 @@
-## 1.3.3 (unreleased)
+## 1.4.0 (unreleased)
 
 > As of this release, destroying `porkbun_nameservers` leaves the domain's nameservers unchanged.
 
@@ -11,6 +11,8 @@ BUG FIXES:
 
 - provider: Preserve the HTTP status and request details when Porkbun returns no API error code.
 - resource/porkbun_dns_record: Fix an issue where `prio` could not be reset to zero for MX and SRV records.
+- resource/porkbun_dnssec_record: Fix validation to require `ds_data` even when `key_data` is set. Porkbun requires
+  the DS fields to create a record.
 
 ## 1.3.2 (2026-04-26)
 
