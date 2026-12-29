@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -69,8 +71,10 @@ func (r *DNSRecordResource) Schema(ctx context.Context, req resource.SchemaReque
 				},
 			},
 			"subdomain": schema.StringAttribute{
-				MarkdownDescription: "The subdomain for the record being created, not including the domain itself. Leave blank to create a record on the root domain. Use * to create a wildcard record.",
-				Required:            true,
+				MarkdownDescription: "The subdomain for the record being created, not including the domain itself. Omit or leave blank to create a record on the root domain. Use * to create a wildcard record.",
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString(""),
 			},
 			"type": schema.StringAttribute{
 				MarkdownDescription: "The type of DNS record to create (A, AAAA, CNAME, MX, TXT, NS, ALIAS, SRV, TLSA, CAA, HTTPS, SVCB).",
@@ -142,6 +146,10 @@ func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateReque
 	}
 
 	apiResp, err := r.client.DNS.CreateRecord(ctx, data.Domain.ValueString(), &record)
+	if errors.Is(err, errCodeDuplicateRecord) {
+		resp.Diagnostics.AddError("DNS Record Already Exists", apiErrorDetail(err)+"\n"+r.duplicateRecordDetail(ctx, data.Domain.ValueString(), record))
+		return
+	}
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Creating DNS Record", err)
 		return
@@ -174,7 +182,7 @@ func (r *DNSRecordResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	subdomain, err := r.subdomainFromDomain(record.Name)
+	subdomain, err := r.subdomainFromDomain(record.Name, data.Domain.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Parsing Subdomain", err.Error())
 		return
@@ -258,6 +266,9 @@ func (r *DNSRecordResource) ImportState(ctx context.Context, req resource.Import
 // getDNSRecord fetches the DNS record from Porkbun using the domain and record ID.
 func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id int64) (*porkbun.DNSRecord, bool, error) {
 	apiResp, err := r.client.DNS.GetRecord(ctx, domain, id)
+	if errors.Is(err, porkbun.ErrCodeInvalidRecordID) {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("error fetching DNS record: %w", err)
 	}
@@ -272,17 +283,46 @@ func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id 
 	}
 }
 
-// subdomainFromDomain extracts the subdomain from the full domain name.
-func (r *DNSRecordResource) subdomainFromDomain(name string) (string, error) {
-	parts := strings.Split(name, ".")
-	if len(parts) < 2 {
-		return "", fmt.Errorf("invalid domain name: %q", name)
-	}
+const errCodeDuplicateRecord porkbun.ErrorCode = "DUPLICATE_RECORD"
 
-	subdomain := strings.Join(parts[:len(parts)-2], ".")
-	if subdomain == "" {
+// Only suggest a specific import ID when the existing record is unambiguous.
+func (r *DNSRecordResource) duplicateRecordDetail(ctx context.Context, domain string, want porkbun.DNSRecord) string {
+	const fallback = "To manage the existing record, import it using <domain>:<record_id>."
+	records, err := r.client.DNS.GetRecordsByType(ctx, domain, want.Type, &want.Name)
+	if err != nil {
+		return fallback
+	}
+	var id int64
+	for _, rec := range records.Records {
+		sub, err := r.subdomainFromDomain(rec.Name, domain)
+		if err != nil || !strings.EqualFold(sub, want.Name) || rec.Type != want.Type || rec.Content != want.Content || rec.Prio != want.Prio {
+			continue
+		}
+		if id != 0 || rec.ID <= 0 {
+			return fallback
+		}
+		id = rec.ID.Int64()
+	}
+	if id == 0 {
+		return fallback
+	}
+	return fmt.Sprintf("To manage the existing record, import it using %q.", fmt.Sprintf("%s:%d", domain, id))
+}
+
+// subdomainFromDomain extracts the subdomain from a record's fully-qualified
+// name by stripping the zone's domain. It must not guess the zone from the
+// number of labels, since public suffixes such as "co.uk" span several.
+func (r *DNSRecordResource) subdomainFromDomain(name, domain string) (string, error) {
+	name = strings.TrimSuffix(name, ".")
+	domain = strings.TrimSuffix(domain, ".")
+
+	if strings.EqualFold(name, domain) {
 		return "", nil
 	}
 
-	return subdomain, nil
+	if len(name) > len(domain)+1 && strings.EqualFold(name[len(name)-len(domain)-1:], "."+domain) {
+		return name[:len(name)-len(domain)-1], nil
+	}
+
+	return "", fmt.Errorf("record name %q is not within domain %q", name, domain)
 }

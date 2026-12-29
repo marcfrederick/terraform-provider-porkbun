@@ -17,6 +17,10 @@ import (
 //   - Message: human-readable description from the API
 //   - Hint: suggested remediation when available (e.g., "Add account credit and retry")
 func addAPIDiagnostics(diags *diag.Diagnostics, summary string, err error) {
+	diags.AddError(summary, apiErrorDetail(err))
+}
+
+func apiErrorDetail(err error) string {
 	var apiErr *porkbun.ErrorResponse
 	var detail string
 	if errors.As(err, &apiErr) && apiErr.Code != "" {
@@ -27,5 +31,5 @@ func addAPIDiagnostics(diags *diag.Diagnostics, summary string, err error) {
 	if apiErr != nil && apiErr.NextAction != nil && apiErr.NextAction.Hint != "" {
 		detail += fmt.Sprintf("\nSuggested action: %s", apiErr.NextAction.Hint)
 	}
-	diags.AddError(summary, detail)
+	return detail
 }
