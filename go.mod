@@ -62,3 +62,6 @@ require (
 	google.golang.org/grpc v1.80.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
+
+// Remove once upstream releases the DNS priority pointer fix.
+replace github.com/tuzzmaniandevil/porkbun-go => github.com/marcfrederick/porkbun-go v0.0.0-20261229202851-c128224d7288

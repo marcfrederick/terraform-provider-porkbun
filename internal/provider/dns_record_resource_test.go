@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
@@ -96,6 +97,23 @@ func TestAccDNSRecordResource(t *testing.T) {
 				},
 			},
 		},
+	})
+}
+
+func TestAccDNSRecordResource_ResetMXPriority(t *testing.T) {
+	subdomain := "acctest-mx-" + acctest.RandStringFromCharSet(10, acctest.CharSetAlphaNum)
+	step := func(priority int) resource.TestStep {
+		return resource.TestStep{
+			Config: testAccDNSRecordResourceConfig(subdomain, "mail.example.com", porkbun.MX, 600, priority),
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("porkbun_dns_record.test", tfjsonpath.New("prio"), knownvalue.Int64Exact(int64(priority))),
+			},
+		}
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps:                    []resource.TestStep{step(20), step(0)},
 	})
 }
 

@@ -206,7 +206,7 @@ func (r *DNSRecordResource) Update(ctx context.Context, req resource.UpdateReque
 		Type:    porkbun.DNSRecordType(data.Type.ValueString()),
 		Content: data.Content.ValueString(),
 		TTL:     data.TTL.ValueInt64(),
-		Prio:    data.Prio.ValueInt64(),
+		Prio:    porkbun.Ptr(data.Prio.ValueInt64()),
 	})
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Updating DNS Record", err)
