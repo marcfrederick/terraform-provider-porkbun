@@ -6,13 +6,25 @@ FEATURES:
 
 - provider: Add Porkbun API error codes and suggested actions to error messages when available.
 - data-source/porkbun_domain: Fetch the requested domain directly instead of listing all domains in the account.
+- resource/porkbun_dns_record: Support `SSHFP` records and allow omitting `subdomain` for root records.
+- resource/porkbun_url_forward: Support masked forwards.
 
 BUG FIXES:
 
+- provider: Report configuration errors and retry writes with the same idempotency key. Limit each request to 30 seconds.
 - provider: Preserve the HTTP status and request details when Porkbun returns no API error code.
+- data-source/porkbun_domains: Honor `include_labels = false`. Labels remain enabled by default.
+- resource/porkbun_dns_record: Fix subdomain detection for domains such as `example.co.uk`.
+- resource/porkbun_dns_record: Handle externally deleted records and suggest import IDs for duplicate records.
 - resource/porkbun_dns_record: Fix an issue where `prio` could not be reset to zero for MX and SRV records.
 - resource/porkbun_dnssec_record: Fix validation to require `ds_data` even when `key_data` is set. Porkbun requires
   the DS fields to create a record.
+- resource/porkbun_dnssec_record: Report missing key tags in older state instead of crashing on refresh or destroy.
+- resource/porkbun_dnssec_record: Omit unset `max_sig_life` and preserve configured `key_data` on refresh.
+- resource/porkbun_nameservers: Ignore nameserver ordering, case and trailing dots on refresh.
+- resource/porkbun_nameservers: Replace the resource when the domain changes and handle deleted domains.
+- resource/porkbun_url_forward: Identify newly created forwards by ID and fix imports of subdomain forwards.
+- resource/porkbun_url_forward: Prevent repeated replacements when `subdomain` is omitted.
 
 ## 1.3.2 (2026-04-26)
 

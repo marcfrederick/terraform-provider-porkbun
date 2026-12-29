@@ -36,7 +36,8 @@ func (d *SSLDataSource) Metadata(ctx context.Context, req datasource.MetadataReq
 
 func (d *SSLDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Retrieve SSL certificate information for domains using Porkbun's free SSL certificates.",
+		MarkdownDescription: "Retrieve SSL certificate information for domains using Porkbun's free SSL certificates.\n\n" +
+			"Terraform stores the private key in state. To keep it out of state, use the `porkbun_ssl` ephemeral resource with Terraform 1.10 or later.",
 		Attributes: map[string]schema.Attribute{
 			"domain": schema.StringAttribute{
 				MarkdownDescription: "The domain name for which to retrieve SSL certificate information.",
