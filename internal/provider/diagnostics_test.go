@@ -94,6 +94,35 @@ func TestAddAPIDiagnostics_WithWrappedAPIError(t *testing.T) {
 	}
 }
 
+func TestAddAPIDiagnostics_WithoutAPICode(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		action *porkbun.NextAction
+		want   string
+	}{
+		{"gateway error", nil, "fetch domain: porkbun: 502: Bad Gateway"},
+		{"with hint", &porkbun.NextAction{Hint: "Retry later."}, "fetch domain: porkbun: 502: Bad Gateway\nSuggested action: Retry later."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags diag.Diagnostics
+			apiErr := &porkbun.ErrorResponse{
+				BaseResponse: porkbun.BaseResponse{
+					HTTPResponse: &http.Response{StatusCode: http.StatusBadGateway},
+					Message:      "Bad Gateway",
+				},
+				NextAction: tt.action,
+			}
+			addAPIDiagnostics(&diags, "Error Reading Domain", fmt.Errorf("fetch domain: %w", apiErr))
+			if !diags.HasError() {
+				t.Fatal("expected diagnostic error")
+			}
+			if got := diags.Errors()[0].Detail(); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAddAPIDiagnostics_WithNonAPIError(t *testing.T) {
 	var diags diag.Diagnostics
 

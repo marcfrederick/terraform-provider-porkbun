@@ -9,9 +9,8 @@ import (
 )
 
 // addAPIDiagnostics adds a diagnostic with enhanced error information from the
-// Porkbun API. If the error is a *porkbun.ErrorResponse, it extracts the
-// machine-readable error code, message, and remediation hint. Otherwise, it
-// falls back to the error's string representation.
+// Porkbun API. Without an API code, keep the original error text so the
+// HTTP status and request context survive gateway failures.
 //
 // This produces more actionable diagnostics than err.Error() alone:
 //   - Code: machine-readable identifier (e.g., "INSUFFICIENT_FUNDS")
@@ -19,14 +18,14 @@ import (
 //   - Hint: suggested remediation when available (e.g., "Add account credit and retry")
 func addAPIDiagnostics(diags *diag.Diagnostics, summary string, err error) {
 	var apiErr *porkbun.ErrorResponse
-	if errors.As(err, &apiErr) {
-		detail := fmt.Sprintf("Code: %s\nMessage: %s", apiErr.Code, apiErr.Message)
-		if apiErr.NextAction != nil && apiErr.NextAction.Hint != "" {
-			detail += fmt.Sprintf("\nSuggested action: %s", apiErr.NextAction.Hint)
-		}
-		diags.AddError(summary, detail)
-		return
+	var detail string
+	if errors.As(err, &apiErr) && apiErr.Code != "" {
+		detail = fmt.Sprintf("Code: %s\nMessage: %s", apiErr.Code, apiErr.Message)
+	} else {
+		detail = err.Error()
 	}
-
-	diags.AddError(summary, err.Error())
+	if apiErr != nil && apiErr.NextAction != nil && apiErr.NextAction.Hint != "" {
+		detail += fmt.Sprintf("\nSuggested action: %s", apiErr.NextAction.Hint)
+	}
+	diags.AddError(summary, detail)
 }
