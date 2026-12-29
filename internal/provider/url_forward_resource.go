@@ -131,7 +131,9 @@ func (r *URLForwardResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 
-	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), data.Subdomain.ValueString())
+	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), func(forward porkbun.URLForwardRecord) bool {
+		return forward.ID == data.ID.ValueString()
+	})
 	if err != nil {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Reading URL Forward", err)
 		return
@@ -217,7 +219,9 @@ func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForw
 		return "", err
 	}
 
-	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), data.Subdomain.ValueString())
+	forward, ok, err := r.readURLForward(ctx, data.Domain.ValueString(), func(forward porkbun.URLForwardRecord) bool {
+		return forward.Subdomain == data.Subdomain.ValueString()
+	})
 	if err != nil {
 		return "", err
 	}
@@ -228,15 +232,15 @@ func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForw
 	return forward.ID, nil
 }
 
-// readURLForward retrieves the URL forward for the specified domain and subdomain.
-func (r *URLForwardResource) readURLForward(ctx context.Context, domain, subdomain string) (*porkbun.URLForwardRecord, bool, error) {
+// Creation only supplies a subdomain. Refresh and import identify the forward by ID.
+func (r *URLForwardResource) readURLForward(ctx context.Context, domain string, matches func(porkbun.URLForwardRecord) bool) (*porkbun.URLForwardRecord, bool, error) {
 	resp, err := r.client.Domains.ListURLForwards(ctx, domain)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed fetching URL forwards for domain %s: %w", domain, err)
 	}
 
 	for _, forward := range resp.Forwards {
-		if forward.Subdomain == subdomain {
+		if matches(forward) {
 			return &forward, true, nil
 		}
 	}

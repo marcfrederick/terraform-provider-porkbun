@@ -12,9 +12,6 @@ import (
 )
 
 func TestAccURLForwardResource(t *testing.T) {
-	// FIXME: Get a dedicated Porkbun domain for testing URL forwarding.
-	t.Skipf("The ACCTEST domain is currently not using Porkbuns' nameservers, which is required for URL forwarding to work.")
-
 	const (
 		initialSubdomain = "acctest-url-forward"
 		updatedSubdomain = "acctest-url-forward-updated"
@@ -72,7 +69,7 @@ func TestAccURLForwardResource(t *testing.T) {
 				ResourceName:        "porkbun_url_forward.test",
 				ImportStateIdPrefix: fmt.Sprintf("%s:", testAccDomain()),
 				ImportState:         true,
-				// ImportStateVerify:   true,
+				ImportStateVerify:   true,
 			},
 			// Update and Read testing
 			{
