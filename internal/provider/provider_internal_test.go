@@ -1,15 +1,18 @@
 package provider
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/tuzzmaniandevil/porkbun-go"
 )
 
 func TestGetPorkbunClient_unexpectedType(t *testing.T) {
@@ -202,5 +205,40 @@ func TestRetryableHTTPClient_distinctKeysPerWrite(t *testing.T) {
 
 	if len(keys) != 2 || keys[0] == keys[1] {
 		t.Fatalf("expected two distinct keys for two separate writes, got %q", keys)
+	}
+}
+
+func TestRetryableHTTPClient_FinalAPIError(t *testing.T) {
+	for _, tc := range []struct {
+		status, retries int
+		code            string
+	}{
+		{http.StatusTooManyRequests, 0, "RATE_LIMITED"},
+		{http.StatusServiceUnavailable, 2, "UNAVAILABLE"},
+		{http.StatusConflict, 1, "IDEMPOTENCY_KEY_IN_USE"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprintf(w, `{"status":"ERROR","code":%q,"message":"busy","next_action":{"hint":"Try later."}}`, tc.code)
+			}))
+			defer srv.Close()
+			client := porkbun.NewClient(&porkbun.Options{
+				BaseURL:    srv.URL,
+				HTTPClient: newRetryableHTTPClient(tc.retries, time.Millisecond, time.Millisecond),
+			})
+			_, err := client.DNS.DeleteRecord(t.Context(), "example.com", 42)
+			if err == nil {
+				t.Fatal("expected API error")
+			}
+			if got, want := apiErrorDetail(err), "Code: "+tc.code+"\nMessage: busy\nSuggested action: Try later."; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+			if got := int(calls.Load()); got != tc.retries+1 {
+				t.Errorf("got %d requests, want %d", got, tc.retries+1)
+			}
+		})
 	}
 }

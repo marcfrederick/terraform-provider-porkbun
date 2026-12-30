@@ -246,6 +246,8 @@ func newRetryableHTTPClient(maxRetries int, waitMin, waitMax time.Duration) pork
 	client := retryablehttp.NewClient()
 	client.RetryMax = maxRetries
 	client.CheckRetry = retryPolicy
+	// Let the SDK decode the final response, including API error codes and hints.
+	client.ErrorHandler = retryablehttp.PassthroughErrorHandler
 	// go-retryablehttp's default client has no overall timeout, so a stalled
 	// response would hang the apply. A timed-out write is safe to retry
 	// because of its Idempotency-Key.
