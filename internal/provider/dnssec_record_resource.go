@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -88,6 +90,7 @@ func (r *DNSSECRecordResource) Schema(ctx context.Context, req resource.SchemaRe
 				Required:            true,
 				Attributes: map[string]schema.Attribute{
 					"key_tag": schema.StringAttribute{
+						Validators:          []validator.String{stringvalidator.RegexMatches(regexp.MustCompile(`\S`), "Key tag must not be blank.")},
 						Required:            true,
 						MarkdownDescription: "Key tag (key ID) calculated from the public key. Provided as a decimal string.",
 					},

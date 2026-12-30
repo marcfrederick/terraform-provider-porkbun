@@ -20,7 +20,6 @@ import (
 
 	"github.com/tuzzmaniandevil/porkbun-go"
 
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 	"github.com/marcfrederick/terraform-provider-porkbun/internal/validator/enumvalidator"
 )
 
@@ -262,12 +261,14 @@ func (r *DNSRecordResource) ImportState(ctx context.Context, req resource.Import
 		return
 	}
 
+	id, err := strconv.ParseInt(recordID, 10, 64)
+	if err != nil || id <= 0 {
+		resp.Diagnostics.AddError("Invalid Import ID", "Record ID must be a positive integer. Expected format: <domain>:<record_id>")
+		return
+	}
 	model := &DNSRecordResourceModel{
 		Domain: types.StringValue(domain),
-		ID:     util.Int64Value(recordID, &resp.Diagnostics),
-	}
-	if resp.Diagnostics.HasError() {
-		return
+		ID:     types.Int64Value(id),
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)

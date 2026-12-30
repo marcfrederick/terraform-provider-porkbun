@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -22,6 +23,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
@@ -85,7 +87,8 @@ func (p *PorkbunProvider) Schema(ctx context.Context, req provider.SchemaRequest
 				Optional:            true,
 			},
 			argMaxRetries: schema.Int64Attribute{
-				MarkdownDescription: fmt.Sprintf("Maximum number of retries for API requests. Defaults to %d.", argMaxRetriesDefault),
+				Validators:          []validator.Int64{int64validator.AtLeast(0)},
+				MarkdownDescription: fmt.Sprintf("Maximum number of retries for API requests. Set to zero to disable retries. Negative values are invalid. Defaults to %d.", argMaxRetriesDefault),
 				Optional:            true,
 			},
 		},
@@ -128,13 +131,6 @@ func (p *PorkbunProvider) Configure(ctx context.Context, req provider.ConfigureR
 	maxRetries := argMaxRetriesDefault
 	if !data.MaxRetries.IsNull() {
 		maxRetries = int(data.MaxRetries.ValueInt64())
-		if maxRetries < 0 {
-			resp.Diagnostics.AddAttributeError(
-				path.Root(argMaxRetries),
-				"Invalid Max Retries Count",
-				"The maximum number of retries for API requests must be a non-negative integer.",
-			)
-		}
 	}
 
 	if resp.Diagnostics.HasError() {

@@ -1,5 +1,13 @@
 ## 1.4.1 (unreleased)
 
+BUG FIXES:
+
+- provider: Reject negative `max_retries` values during configuration validation.
+- resource/porkbun_dns_record: Require a positive integer record ID when importing a DNS record.
+- resource/porkbun_dnssec_record: Reject blank `ds_data.key_tag` values during configuration validation.
+- resource/porkbun_nameservers: Reject empty lists and null, blank or duplicate nameservers.
+  Duplicate checks ignore case and trailing dots.
+
 ## 1.4.0 (2026-12-29)
 
 > As of this release, destroying `porkbun_nameservers` leaves the domain's nameservers unchanged.

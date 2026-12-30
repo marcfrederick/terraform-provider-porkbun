@@ -7,12 +7,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
@@ -56,7 +58,8 @@ func (r *DomainNameserversResource) Schema(ctx context.Context, req resource.Sch
 				},
 			},
 			"nameservers": schema.ListAttribute{
-				MarkdownDescription: "Nameserver hostnames. Refresh preserves the configured order when Porkbun returns the same nameservers in a different order.",
+				Validators:          []validator.List{listvalidator.SizeAtLeast(1), nameserverValidator{}},
+				MarkdownDescription: "Provide at least one non-empty nameserver hostname. Names must be unique ignoring case and a trailing dot. Refresh preserves the configured order when Porkbun returns the same nameservers in a different order.",
 				ElementType:         types.StringType,
 				Required:            true,
 			},
@@ -170,10 +173,40 @@ func sameNameserverSet(a, b []string) bool {
 	normalize := func(in []string) []string {
 		out := make([]string, len(in))
 		for i, ns := range in {
-			out[i] = strings.ToLower(strings.TrimSuffix(ns, "."))
+			out[i] = normalizeNameserver(ns)
 		}
 		slices.Sort(out)
 		return out
 	}
 	return slices.Equal(normalize(a), normalize(b))
+}
+
+func normalizeNameserver(ns string) string {
+	return strings.ToLower(strings.TrimSuffix(ns, "."))
+}
+
+type nameserverValidator struct{}
+
+func (nameserverValidator) Description(context.Context) string {
+	return "Nameservers must be non-empty and unique ignoring case and a trailing dot."
+}
+
+func (v nameserverValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v nameserverValidator) ValidateList(ctx context.Context, req validator.ListRequest, resp *validator.ListResponse) {
+	seen := make(map[string]bool)
+	for i, elem := range req.ConfigValue.Elements() {
+		if elem.IsUnknown() {
+			continue
+		}
+		ns, ok := elem.(types.String)
+		name := normalizeNameserver(strings.TrimSpace(ns.ValueString()))
+		if !ok || name == "" || seen[name] {
+			resp.Diagnostics.AddAttributeError(req.Path.AtListIndex(i), "Invalid nameserver", v.Description(ctx))
+			continue
+		}
+		seen[name] = true
+	}
 }

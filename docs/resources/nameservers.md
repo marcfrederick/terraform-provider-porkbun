@@ -28,7 +28,7 @@ resource "porkbun_nameservers" "example" {
 ### Required
 
 - `domain` (String) The domain name to manage nameservers for. Must be a domain registered with Porkbun. Changing the domain replaces this resource.
-- `nameservers` (List of String) Nameserver hostnames. Refresh preserves the configured order when Porkbun returns the same nameservers in a different order.
+- `nameservers` (List of String) Provide at least one non-empty nameserver hostname. Names must be unique ignoring case and a trailing dot. Refresh preserves the configured order when Porkbun returns the same nameservers in a different order.
 
 ## Import
 
