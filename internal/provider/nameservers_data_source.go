@@ -3,14 +3,11 @@ package provider
 import (
 	"context"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
-
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 )
 
 var _ datasource.DataSource = &DomainNameserversDataSource{}
@@ -27,7 +24,7 @@ type DomainNameserversDataSource struct {
 // DomainNameserversDataSourceModel describes the data source data model.
 type DomainNameserversDataSourceModel struct {
 	Domain      types.String `tfsdk:"domain"`
-	Nameservers types.List   `tfsdk:"nameservers"`
+	Nameservers []string     `tfsdk:"nameservers"`
 }
 
 func (d *DomainNameserversDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -70,6 +67,6 @@ func (d *DomainNameserversDataSource) Read(ctx context.Context, req datasource.R
 		return
 	}
 
-	data.Nameservers = util.MustMapToList(nsResp.NS, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
+	data.Nameservers = append([]string{}, nsResp.NS...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

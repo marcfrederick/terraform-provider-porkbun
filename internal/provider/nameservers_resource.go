@@ -3,23 +3,21 @@ package provider
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
-
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 )
 
 var (
@@ -38,7 +36,7 @@ type DomainNameserversResource struct {
 
 type DomainNameserversResourceModel struct {
 	Domain      types.String `tfsdk:"domain"`
-	Nameservers types.List   `tfsdk:"nameservers"`
+	Nameservers []string     `tfsdk:"nameservers"`
 }
 
 type nameserversIdentity struct {
@@ -85,25 +83,27 @@ func (r *DomainNameserversResource) Configure(ctx context.Context, req resource.
 }
 
 func (r *DomainNameserversResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	r.apply(ctx, req.Plan, &resp.State, resp.Identity, &resp.Diagnostics)
+}
+
+func (r *DomainNameserversResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	r.apply(ctx, req.Plan, &resp.State, resp.Identity, &resp.Diagnostics)
+}
+
+func (r *DomainNameserversResource) apply(ctx context.Context, plan tfsdk.Plan, state *tfsdk.State, identity *tfsdk.ResourceIdentity, diags *diag.Diagnostics) {
 	var data DomainNameserversResourceModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	if resp.Diagnostics.HasError() {
+	diags.Append(plan.Get(ctx, &data)...)
+	if diags.HasError() {
 		return
 	}
 
-	nameservers, err := extractNameservers(data.Nameservers)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Extracting Nameservers", err.Error())
+	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), data.Nameservers); err != nil {
+		addAPIDiagnostics(diags, "Error Setting Nameservers", err)
 		return
 	}
 
-	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), nameservers); err != nil {
-		addAPIDiagnostics(&resp.Diagnostics, "Error Setting Nameservers", err)
-		return
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
-	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, nameserversIdentity{Domain: data.Domain})...)
+	diags.Append(state.Set(ctx, &data)...)
+	diags.Append(setResourceIdentity(ctx, identity, nameserversIdentity{Domain: data.Domain})...)
 }
 
 func (r *DomainNameserversResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -125,35 +125,8 @@ func (r *DomainNameserversResource) Read(ctx context.Context, req resource.ReadR
 
 	// The registry returns nameservers in no particular order. Keep the order
 	// from state when the set is unchanged, so a reordering is not drift.
-	current, err := extractNameservers(data.Nameservers)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Extracting Nameservers", err.Error())
-		return
-	}
-	if data.Nameservers.IsNull() || !sameNameserverSet(current, nsResp.NS) {
-		data.Nameservers = util.MustMapToList(nsResp.NS, types.StringType, func(s string) attr.Value { return types.StringValue(s) })
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
-	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, nameserversIdentity{Domain: data.Domain})...)
-}
-
-func (r *DomainNameserversResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data DomainNameserversResourceModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
-	nameservers, err := extractNameservers(data.Nameservers)
-	if err != nil {
-		resp.Diagnostics.AddError("Error Extracting Nameservers", err.Error())
-		return
-	}
-
-	if _, err := r.client.Domains.UpdateNameServers(ctx, data.Domain.ValueString(), nameservers); err != nil {
-		addAPIDiagnostics(&resp.Diagnostics, "Error Updating Nameservers", err)
-		return
+	if data.Nameservers == nil || !sameNameserverSet(data.Nameservers, nsResp.NS) {
+		data.Nameservers = append([]string{}, nsResp.NS...)
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -181,24 +154,9 @@ func (r *DomainNameserversResource) ImportState(ctx context.Context, req resourc
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &DomainNameserversResourceModel{
-		Domain:      identity.Domain,
-		Nameservers: types.ListNull(types.StringType),
+		Domain: identity.Domain,
 	})...)
 	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
-}
-
-// extractNameservers converts a types.List to a porkbun.NameServers slice.
-func extractNameservers(list types.List) (porkbun.NameServers, error) {
-	elements := list.Elements()
-	result := make(porkbun.NameServers, 0, len(elements))
-	for _, elem := range elements {
-		stringElem, ok := elem.(types.String)
-		if !ok {
-			return nil, fmt.Errorf("error converting element to string: %v", elem)
-		}
-		result = append(result, stringElem.ValueString())
-	}
-	return result, nil
 }
 
 // sameNameserverSet reports whether a and b hold the same nameservers,

@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -50,8 +52,7 @@ func TestDomainNameserversResource_Read(t *testing.T) {
 			var schema resource.SchemaResponse
 			r.Schema(ctx, resource.SchemaRequest{}, &schema)
 			state := tfsdk.State{Schema: schema.Schema}
-			ns, diags := types.ListValueFrom(ctx, types.StringType, []string{"A.example.", "b.example"})
-			diags.Append(state.Set(ctx, &DomainNameserversResourceModel{Domain: types.StringValue("example.com"), Nameservers: ns})...)
+			diags := state.Set(ctx, &DomainNameserversResourceModel{Domain: types.StringValue("example.com"), Nameservers: []string{"A.example.", "b.example"}})
 			if diags.HasError() {
 				t.Fatal(diags)
 			}
@@ -70,9 +71,58 @@ func TestDomainNameserversResource_Read(t *testing.T) {
 			if d := resp.State.Get(ctx, &got); d.HasError() {
 				t.Fatal(d)
 			}
-			want, d := types.ListValueFrom(ctx, types.StringType, tc.want)
-			if d.HasError() || !got.Nameservers.Equal(want) {
-				t.Fatalf("got %s, want %s", got.Nameservers, want)
+			if !slices.Equal(got.Nameservers, tc.want) {
+				t.Fatalf("got %v, want %v", got.Nameservers, tc.want)
+			}
+		})
+	}
+}
+
+func TestDomainNameserversResource_Writes(t *testing.T) {
+	for _, action := range []string{"create", "update"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			data := DomainNameserversResourceModel{Domain: types.StringValue("example.com"), Nameservers: []string{"B.example.", "a.example"}}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				var body struct {
+					NS []string `json:"ns"`
+				}
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if req.URL.Path != "/domain/updateNs/example.com" || !slices.Equal(body.NS, data.Nameservers) {
+					t.Errorf("unexpected request %s %v", req.URL.Path, body.NS)
+				}
+				_, _ = w.Write([]byte(`{"status":"SUCCESS"}`))
+			}))
+			defer srv.Close()
+			r := DomainNameserversResource{client: porkbun.NewClient(&porkbun.Options{BaseURL: srv.URL})}
+			var schema resource.SchemaResponse
+			r.Schema(ctx, resource.SchemaRequest{}, &schema)
+			var ids resource.IdentitySchemaResponse
+			r.IdentitySchema(ctx, resource.IdentitySchemaRequest{}, &ids)
+			identity := tfsdk.ResourceIdentity{Schema: ids.IdentitySchema}
+			plan := tfsdk.Plan{Schema: schema.Schema}
+			diags := plan.Set(ctx, &data)
+			if diags.HasError() {
+				t.Fatal(diags)
+			}
+			state := tfsdk.State{Schema: schema.Schema}
+			if action == "create" {
+				resp := resource.CreateResponse{State: state, Identity: &identity}
+				r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
+				diags.Append(resp.Diagnostics...)
+				state = resp.State
+			} else {
+				resp := resource.UpdateResponse{State: state, Identity: &identity}
+				r.Update(ctx, resource.UpdateRequest{Plan: plan}, &resp)
+				diags.Append(resp.Diagnostics...)
+				state = resp.State
+			}
+			var id nameserversIdentity
+			diags.Append(identity.Get(ctx, &id)...)
+			if diags.HasError() || !state.Raw.Equal(plan.Raw) || !id.Domain.Equal(data.Domain) {
+				t.Fatalf("unexpected state %v, identity %v, diagnostics %v", state.Raw, id, diags)
 			}
 		})
 	}
