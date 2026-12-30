@@ -2,6 +2,7 @@
 
 FEATURES:
 
+- provider: Support importing all managed resources by identity in Terraform 1.12 and later. Existing import IDs remain supported.
 - resource/porkbun_glue_record: Manage and import nameserver glue records with IPv4 and IPv6 addresses.
 
 BUG FIXES:

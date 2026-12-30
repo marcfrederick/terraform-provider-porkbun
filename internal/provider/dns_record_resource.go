@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -25,6 +26,7 @@ import (
 
 var (
 	_ resource.Resource                = &DNSRecordResource{}
+	_ resource.ResourceWithIdentity    = &DNSRecordResource{}
 	_ resource.ResourceWithImportState = &DNSRecordResource{}
 )
 
@@ -45,6 +47,20 @@ type DNSRecordResourceModel struct {
 	TTL       types.Int64  `tfsdk:"ttl"`
 	Prio      types.Int64  `tfsdk:"prio"`
 	Notes     types.String `tfsdk:"notes"`
+}
+
+type dnsRecordIdentity struct {
+	Domain types.String `tfsdk:"domain"`
+	ID     types.Int64  `tfsdk:"id"`
+}
+
+func (r *DNSRecordResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"domain": identityschema.StringAttribute{RequiredForImport: true, Description: "The registered domain, such as example.com."},
+			"id":     identityschema.Int64Attribute{RequiredForImport: true, Description: "The numeric record ID assigned by Porkbun."},
+		},
+	}
 }
 
 func (r *DNSRecordResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -167,6 +183,7 @@ func (r *DNSRecordResource) Create(ctx context.Context, req resource.CreateReque
 	data.ID = types.Int64Value(id)
 	data.Notes = types.StringValue("") // empty on create
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, dnsRecordIdentity{Domain: data.Domain, ID: data.ID})...)
 }
 
 func (r *DNSRecordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -209,6 +226,7 @@ func (r *DNSRecordResource) Read(ctx context.Context, req resource.ReadRequest, 
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, dnsRecordIdentity{Domain: data.Domain, ID: data.ID})...)
 }
 
 func (r *DNSRecordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -231,6 +249,7 @@ func (r *DNSRecordResource) Update(ctx context.Context, req resource.UpdateReque
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, dnsRecordIdentity{Domain: data.Domain, ID: data.ID})...)
 }
 
 func (r *DNSRecordResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -247,31 +266,32 @@ func (r *DNSRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 }
 
 func (r *DNSRecordResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	idParts := strings.SplitN(req.ID, ":", 2)
-
-	if len(idParts) != 2 {
-		resp.Diagnostics.AddError("Invalid Import ID", "Expected format: <domain>:<record_id>")
+	var identity dnsRecordIdentity
+	if req.Identity != nil && !req.Identity.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	} else {
+		domain, recordID, _ := strings.Cut(req.ID, ":")
+		id, err := strconv.ParseInt(strings.TrimSpace(recordID), 10, 64)
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid Import ID", "Expected format: <domain>:<record_id> with a positive integer record ID.")
+			return
+		}
+		identity.Domain = types.StringValue(strings.TrimSpace(domain))
+		identity.ID = types.Int64Value(id)
+	}
+	if strings.TrimSpace(identity.Domain.ValueString()) == "" || identity.ID.ValueInt64() <= 0 {
+		resp.Diagnostics.AddError("Invalid Import ID", "A domain and a positive integer record ID are required. Expected format: <domain>:<record_id>")
 		return
 	}
 
-	domain := strings.TrimSpace(idParts[0])
-	recordID := strings.TrimSpace(idParts[1])
-	if domain == "" || recordID == "" {
-		resp.Diagnostics.AddError("Invalid Import ID", "Domain and record ID cannot be empty. Expected format: <domain>:<record_id>")
-		return
-	}
-
-	id, err := strconv.ParseInt(recordID, 10, 64)
-	if err != nil || id <= 0 {
-		resp.Diagnostics.AddError("Invalid Import ID", "Record ID must be a positive integer. Expected format: <domain>:<record_id>")
-		return
-	}
-	model := &DNSRecordResourceModel{
-		Domain: types.StringValue(domain),
-		ID:     types.Int64Value(id),
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &DNSRecordResourceModel{
+		Domain: identity.Domain,
+		ID:     identity.ID,
+	})...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
 // getDNSRecord fetches the DNS record from Porkbun using the domain and record ID.

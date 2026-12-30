@@ -9,8 +9,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -24,6 +24,7 @@ import (
 
 var (
 	_ resource.Resource                = &DomainNameserversResource{}
+	_ resource.ResourceWithIdentity    = &DomainNameserversResource{}
 	_ resource.ResourceWithImportState = &DomainNameserversResource{}
 )
 
@@ -38,6 +39,18 @@ type DomainNameserversResource struct {
 type DomainNameserversResourceModel struct {
 	Domain      types.String `tfsdk:"domain"`
 	Nameservers types.List   `tfsdk:"nameservers"`
+}
+
+type nameserversIdentity struct {
+	Domain types.String `tfsdk:"domain"`
+}
+
+func (r *DomainNameserversResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"domain": identityschema.StringAttribute{RequiredForImport: true, Description: "The registered domain, such as example.com."},
+		},
+	}
 }
 
 func (r *DomainNameserversResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -90,6 +103,7 @@ func (r *DomainNameserversResource) Create(ctx context.Context, req resource.Cre
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, nameserversIdentity{Domain: data.Domain})...)
 }
 
 func (r *DomainNameserversResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -121,6 +135,7 @@ func (r *DomainNameserversResource) Read(ctx context.Context, req resource.ReadR
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, nameserversIdentity{Domain: data.Domain})...)
 }
 
 func (r *DomainNameserversResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -142,6 +157,7 @@ func (r *DomainNameserversResource) Update(ctx context.Context, req resource.Upd
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, nameserversIdentity{Domain: data.Domain})...)
 }
 
 func (r *DomainNameserversResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -150,7 +166,25 @@ func (r *DomainNameserversResource) Delete(ctx context.Context, req resource.Del
 }
 
 func (r *DomainNameserversResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("domain"), req, resp)
+	var identity nameserversIdentity
+	if req.Identity != nil && !req.Identity.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	} else {
+		identity.Domain = types.StringValue(req.ID)
+	}
+	if strings.TrimSpace(identity.Domain.ValueString()) == "" {
+		resp.Diagnostics.AddError("Invalid Import ID", "A domain is required.")
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &DomainNameserversResourceModel{
+		Domain:      identity.Domain,
+		Nameservers: types.ListNull(types.StringType),
+	})...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
 // extractNameservers converts a types.List to a porkbun.NameServers slice.

@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
@@ -26,6 +27,7 @@ import (
 
 var (
 	_ resource.Resource                = &DNSSECRecordResource{}
+	_ resource.ResourceWithIdentity    = &DNSSECRecordResource{}
 	_ resource.ResourceWithImportState = &DNSSECRecordResource{}
 )
 
@@ -58,6 +60,20 @@ type DNSSECKeyDataModel struct {
 	Protocol  types.Int64  `tfsdk:"protocol"`
 	Algorithm types.Int64  `tfsdk:"algorithm"`
 	PublicKey types.String `tfsdk:"public_key"`
+}
+
+type dnssecRecordIdentity struct {
+	Domain types.String `tfsdk:"domain"`
+	KeyTag types.String `tfsdk:"key_tag"`
+}
+
+func (r *DNSSECRecordResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"domain":  identityschema.StringAttribute{RequiredForImport: true, Description: "The registered domain, such as example.com."},
+			"key_tag": identityschema.StringAttribute{RequiredForImport: true, Description: "The key tag from ds_data, as a decimal string."},
+		},
+	}
 }
 
 func (r *DNSSECRecordResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -226,6 +242,7 @@ func (r *DNSSECRecordResource) Create(ctx context.Context, req resource.CreateRe
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, dnssecRecordIdentity{Domain: data.Domain, KeyTag: data.DSData.KeyTag})...)
 }
 
 func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -253,7 +270,7 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 
 	if dnssecRecord.Alg != "" {
 		data.DSData = &DNSSECDSDataModel{
-			KeyTag:     types.StringValue(dnssecRecord.KeyTag),
+			KeyTag:     types.StringValue(keyTag),
 			Algorithm:  util.Int64Value(string(dnssecRecord.Alg), &resp.Diagnostics),
 			DigestType: util.Int64Value(string(dnssecRecord.DigestType), &resp.Diagnostics),
 			Digest:     types.StringValue(dnssecRecord.Digest),
@@ -268,6 +285,7 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, dnssecRecordIdentity{Domain: data.Domain, KeyTag: data.DSData.KeyTag})...)
 }
 
 func (r *DNSSECRecordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -302,19 +320,27 @@ func (r *DNSSECRecordResource) Delete(ctx context.Context, req resource.DeleteRe
 }
 
 func (r *DNSSECRecordResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	idParts := strings.SplitN(req.ID, ":", 2)
-
-	if len(idParts) != 2 || idParts[0] == "" || idParts[1] == "" {
-		resp.Diagnostics.AddError("Invalid Import ID", "Expected format: <domain>:<key_tag>")
+	var identity dnssecRecordIdentity
+	if req.Identity != nil && !req.Identity.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	} else {
+		domain, keyTag, _ := strings.Cut(req.ID, ":")
+		identity.Domain = types.StringValue(domain)
+		identity.KeyTag = types.StringValue(keyTag)
+	}
+	if strings.TrimSpace(identity.Domain.ValueString()) == "" || strings.TrimSpace(identity.KeyTag.ValueString()) == "" {
+		resp.Diagnostics.AddError("Invalid Import ID", "Provide a domain and DNSSEC key tag. Expected string format: <domain>:<key_tag>")
 		return
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &DNSSECRecordResourceModel{
-		Domain: types.StringValue(idParts[0]),
-		DSData: &DNSSECDSDataModel{
-			KeyTag: types.StringValue(idParts[1]),
-		},
+		Domain: identity.Domain,
+		DSData: &DNSSECDSDataModel{KeyTag: identity.KeyTag},
 	})...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
 // keyTag returns the ds_data key tag, which identifies this record in the

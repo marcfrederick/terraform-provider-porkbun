@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -23,6 +24,7 @@ import (
 
 var (
 	_ resource.Resource                = &URLForwardResource{}
+	_ resource.ResourceWithIdentity    = &URLForwardResource{}
 	_ resource.ResourceWithImportState = &URLForwardResource{}
 )
 
@@ -42,6 +44,20 @@ type URLForwardResourceModel struct {
 	Type        types.String `tfsdk:"type"`
 	IncludePath types.Bool   `tfsdk:"include_path"`
 	Wildcard    types.Bool   `tfsdk:"wildcard"`
+}
+
+type urlForwardIdentity struct {
+	Domain types.String `tfsdk:"domain"`
+	ID     types.String `tfsdk:"id"`
+}
+
+func (r *URLForwardResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"domain": identityschema.StringAttribute{RequiredForImport: true, Description: "The registered domain, such as example.com."},
+			"id":     identityschema.StringAttribute{RequiredForImport: true, Description: "The URL forward ID assigned by Porkbun."},
+		},
+	}
 }
 
 func (r *URLForwardResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -126,6 +142,7 @@ func (r *URLForwardResource) Create(ctx context.Context, req resource.CreateRequ
 	data.ID = types.StringValue(id)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, urlForwardIdentity{Domain: data.Domain, ID: data.ID})...)
 }
 
 func (r *URLForwardResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -162,6 +179,7 @@ func (r *URLForwardResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, urlForwardIdentity{Domain: data.Domain, ID: data.ID})...)
 }
 
 func (r *URLForwardResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -190,17 +208,27 @@ func (r *URLForwardResource) Delete(ctx context.Context, req resource.DeleteRequ
 }
 
 func (r *URLForwardResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	idParts := strings.SplitN(req.ID, ":", 2)
-
-	if len(idParts) != 2 || idParts[0] == "" || idParts[1] == "" {
-		resp.Diagnostics.AddError("Invalid Import ID", "Expected format: <domain>:<forward_id>")
+	var identity urlForwardIdentity
+	if req.Identity != nil && !req.Identity.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	} else {
+		domain, forwardID, _ := strings.Cut(req.ID, ":")
+		identity.Domain = types.StringValue(domain)
+		identity.ID = types.StringValue(forwardID)
+	}
+	if strings.TrimSpace(identity.Domain.ValueString()) == "" || strings.TrimSpace(identity.ID.ValueString()) == "" {
+		resp.Diagnostics.AddError("Invalid Import ID", "Provide a domain and URL forward ID. Expected string format: <domain>:<forward_id>")
 		return
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &URLForwardResourceModel{
-		ID:     types.StringValue(idParts[1]),
-		Domain: types.StringValue(idParts[0]),
+		Domain: identity.Domain,
+		ID:     identity.ID,
 	})...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
 // createURLForward creates a new URL forward for the specified domain and subdomain.

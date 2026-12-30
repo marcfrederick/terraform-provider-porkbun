@@ -65,14 +65,17 @@ func TestGlueRecordResource_Writes(t *testing.T) {
 			}
 			plan := tfsdk.Plan(state)
 			got := tfsdk.State{Schema: state.Schema}
+			var schema resource.IdentitySchemaResponse
+			r.IdentitySchema(ctx, resource.IdentitySchemaRequest{}, &schema)
+			identity := tfsdk.ResourceIdentity{Schema: schema.IdentitySchema}
 			switch tc.action {
 			case "createGlue":
-				resp := resource.CreateResponse{State: got}
+				resp := resource.CreateResponse{State: got, Identity: &identity}
 				r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
 				diags.Append(resp.Diagnostics...)
 				got = resp.State
 			case "updateGlue":
-				resp := resource.UpdateResponse{State: got}
+				resp := resource.UpdateResponse{State: got, Identity: &identity}
 				r.Update(ctx, resource.UpdateRequest{Plan: plan}, &resp)
 				diags.Append(resp.Diagnostics...)
 				got = resp.State
@@ -87,8 +90,18 @@ func TestGlueRecordResource_Writes(t *testing.T) {
 			if calls.Load() != 1 {
 				t.Fatalf("expected one write, got %d", calls.Load())
 			}
-			if tc.ips != nil && !got.Raw.Equal(plan.Raw) {
+			if tc.ips == nil {
+				return
+			}
+			if !got.Raw.Equal(plan.Raw) {
 				t.Fatalf("state %v does not match plan %v", got.Raw, plan.Raw)
+			}
+			var key glueRecordIdentity
+			if d := identity.Get(ctx, &key); d.HasError() {
+				t.Fatal(d)
+			}
+			if key.Domain.ValueString() != "example.com" || key.Subdomain.ValueString() != "ns1" {
+				t.Fatalf("unexpected identity: %v", key)
 			}
 		})
 	}

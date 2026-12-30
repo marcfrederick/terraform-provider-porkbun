@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -23,6 +24,7 @@ import (
 
 var (
 	_ resource.Resource                = &GlueRecordResource{}
+	_ resource.ResourceWithIdentity    = &GlueRecordResource{}
 	_ resource.ResourceWithImportState = &GlueRecordResource{}
 )
 
@@ -38,6 +40,20 @@ type GlueRecordResourceModel struct {
 	Domain    types.String `tfsdk:"domain"`
 	Subdomain types.String `tfsdk:"subdomain"`
 	IPs       types.Set    `tfsdk:"ips"`
+}
+
+type glueRecordIdentity struct {
+	Domain    types.String `tfsdk:"domain"`
+	Subdomain types.String `tfsdk:"subdomain"`
+}
+
+func (r *GlueRecordResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"domain":    identityschema.StringAttribute{RequiredForImport: true, Description: "The registered domain, such as example.com."},
+			"subdomain": identityschema.StringAttribute{RequiredForImport: true, Description: "The nameserver host relative to the domain, such as ns1."},
+		},
+	}
 }
 
 func (r *GlueRecordResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -100,6 +116,7 @@ func (r *GlueRecordResource) Create(ctx context.Context, req resource.CreateRequ
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, glueRecordIdentity{Domain: data.Domain, Subdomain: data.Subdomain})...)
 }
 
 func (r *GlueRecordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -142,6 +159,7 @@ func (r *GlueRecordResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	data.IPs = set
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, glueRecordIdentity{Domain: data.Domain, Subdomain: data.Subdomain})...)
 }
 
 func (r *GlueRecordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -155,6 +173,7 @@ func (r *GlueRecordResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, glueRecordIdentity{Domain: data.Domain, Subdomain: data.Subdomain})...)
 }
 
 func (r *GlueRecordResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -171,17 +190,28 @@ func (r *GlueRecordResource) Delete(ctx context.Context, req resource.DeleteRequ
 }
 
 func (r *GlueRecordResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	domain, subdomain, ok := strings.Cut(req.ID, ":")
-	if !ok || !glueHostName.MatchString(domain) || !glueHostName.MatchString(subdomain) {
-		resp.Diagnostics.AddError("Invalid Import ID", "Expected format: <domain>:<subdomain>")
+	var identity glueRecordIdentity
+	if req.Identity != nil && !req.Identity.Raw.IsNull() {
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	} else {
+		domain, subdomain, _ := strings.Cut(req.ID, ":")
+		identity.Domain = types.StringValue(domain)
+		identity.Subdomain = types.StringValue(subdomain)
+	}
+	if !glueHostName.MatchString(identity.Domain.ValueString()) || !glueHostName.MatchString(identity.Subdomain.ValueString()) {
+		resp.Diagnostics.AddError("Invalid Import ID", "Provide a valid domain and nameserver subdomain. Expected string format: <domain>:<subdomain>")
 		return
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &GlueRecordResourceModel{
-		Domain:    types.StringValue(domain),
-		Subdomain: types.StringValue(subdomain),
+		Domain:    identity.Domain,
+		Subdomain: identity.Subdomain,
 		IPs:       types.SetNull(types.StringType),
 	})...)
+	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
 // Use canonical IPv6 spelling on import and preserve configured spelling on refresh.
