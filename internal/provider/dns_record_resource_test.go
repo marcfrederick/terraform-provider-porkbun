@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	framework "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -223,4 +225,58 @@ func TestDNSRecordResource_duplicateRecordDetail(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDNSRecordResource_ReadInvalidRecordID(t *testing.T) {
+	for _, tc := range []struct {
+		name, record string
+	}{
+		{"mismatch", `{"id":43,"name":"www.example.com"}`},
+		{"missing", `{"name":"www.example.com"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, state := testDNSRecordState(t, `{"status":"SUCCESS","records":[`+tc.record+`]}`)
+			resp := framework.ReadResponse{State: state}
+			r.Read(t.Context(), framework.ReadRequest{State: state}, &resp)
+			if !resp.Diagnostics.HasError() || !resp.State.Raw.Equal(state.Raw) {
+				t.Fatalf("expected error and unchanged state, got %v, %v", resp.Diagnostics, resp.State.Raw)
+			}
+		})
+	}
+}
+
+func TestDNSRecordResource_Delete(t *testing.T) {
+	for _, tc := range []struct {
+		code    string
+		wantErr bool
+	}{
+		{"INVALID_RECORD_ID", false},
+		{"IP_NOT_ALLOWED", true},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			r, state := testDNSRecordState(t, fmt.Sprintf(`{"status":"ERROR","code":%q,"message":"delete failed"}`, tc.code))
+			var resp framework.DeleteResponse
+			r.Delete(t.Context(), framework.DeleteRequest{State: state}, &resp)
+			if resp.Diagnostics.HasError() != tc.wantErr {
+				t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
+			}
+		})
+	}
+}
+
+func testDNSRecordState(t *testing.T, body string) (*DNSRecordResource, tfsdk.State) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	r := &DNSRecordResource{client: porkbun.NewClient(&porkbun.Options{BaseURL: srv.URL})}
+	var schema framework.SchemaResponse
+	r.Schema(t.Context(), framework.SchemaRequest{}, &schema)
+	resp := framework.ImportStateResponse{State: tfsdk.State{Schema: schema.Schema}}
+	r.ImportState(t.Context(), framework.ImportStateRequest{ID: "example.com:42"}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	return r, resp.State
 }

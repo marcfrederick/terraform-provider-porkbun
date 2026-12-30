@@ -259,9 +259,9 @@ func (r *DNSRecordResource) Delete(ctx context.Context, req resource.DeleteReque
 		return
 	}
 
-	if _, err := r.client.DNS.DeleteRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64()); err != nil {
+	_, err := r.client.DNS.DeleteRecord(ctx, data.Domain.ValueString(), data.ID.ValueInt64())
+	if err != nil && !errors.Is(err, porkbun.ErrCodeInvalidRecordID) {
 		addAPIDiagnostics(&resp.Diagnostics, "Error Deleting DNS Record", err)
-		return
 	}
 }
 
@@ -308,7 +308,11 @@ func (r *DNSRecordResource) getDNSRecord(ctx context.Context, domain string, id 
 	case 0:
 		return nil, false, nil
 	case 1:
-		return &apiResp.Records[0], true, nil
+		record := &apiResp.Records[0]
+		if record.ID.Int64() != id {
+			return nil, false, fmt.Errorf("expected DNS record ID %d in domain %q, received %d", id, domain, record.ID.Int64())
+		}
+		return record, true, nil
 	default:
 		return nil, false, fmt.Errorf("multiple DNS records found for ID %q in domain %q", strconv.FormatInt(id, 10), domain)
 	}

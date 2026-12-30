@@ -9,6 +9,7 @@ FEATURES:
 
 BUG FIXES:
 
+- resource/porkbun_dns_record: Reject mismatched record IDs on refresh and allow deletion of an already missing record.
 - resource/porkbun_url_forward: Match qualified subdomains and trailing dots on creation and preserve their configured spelling on refresh.
 - provider: Reject negative `max_retries` values during configuration validation.
 - resource/porkbun_dns_record: Require a positive integer record ID when importing a DNS record.
