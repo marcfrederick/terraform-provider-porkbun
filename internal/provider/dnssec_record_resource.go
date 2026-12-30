@@ -267,8 +267,8 @@ func (r *DNSSECRecordResource) Read(ctx context.Context, req resource.ReadReques
 	if dnssecRecord.Alg != "" {
 		data.DSData = &DNSSECDSDataModel{
 			KeyTag:     types.StringValue(keyTag),
-			Algorithm:  util.Int64Value(string(dnssecRecord.Alg), &resp.Diagnostics),
-			DigestType: util.Int64Value(string(dnssecRecord.DigestType), &resp.Diagnostics),
+			Algorithm:  util.ParseInt64(string(dnssecRecord.Alg), &resp.Diagnostics),
+			DigestType: util.ParseInt64(string(dnssecRecord.DigestType), &resp.Diagnostics),
 			Digest:     types.StringValue(dnssecRecord.Digest),
 		}
 	}

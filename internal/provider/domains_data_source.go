@@ -7,7 +7,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
@@ -88,11 +87,7 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	data.Domains = convertDomainsToList(domains, &resp.Diagnostics)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
+	data.Domains = util.MustMapToList(domains, types.ObjectType{AttrTypes: domainObjectAttrs}, convertDomainToObjectValue)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -129,25 +124,18 @@ func listDomains(ctx context.Context, client *porkbun.Client, includeLabels type
 	return result, nil
 }
 
-// convertDomainLabelsToList converts a slice of porkbun.Domain to a types.List.
-func convertDomainsToList(domains []porkbun.Domain, diagnostics *diag.Diagnostics) types.List {
-	return util.MustMapToList(domains, types.ObjectType{AttrTypes: domainObjectAttrs}, func(domain porkbun.Domain) attr.Value {
-		return convertDomainToObjectValue(domain, diagnostics)
-	})
-}
-
 // convertDomainToObjectValue converts a porkbun.Domain to an attr.Value.
-func convertDomainToObjectValue(domain porkbun.Domain, diagnostics *diag.Diagnostics) attr.Value {
+func convertDomainToObjectValue(domain porkbun.Domain) attr.Value {
 	return types.ObjectValueMust(
 		domainObjectAttrs,
 		map[string]attr.Value{
 			"domain":        types.StringValue(domain.Domain),
 			"status":        types.StringValue(domain.Status),
 			"tld":           types.StringValue(domain.TLD),
-			"security_lock": util.BoolValue(bool(domain.SecurityLock), diagnostics),
-			"whois_privacy": util.BoolValue(bool(domain.WhoisPrivacy), diagnostics),
-			"auto_renew":    util.BoolValue(bool(domain.AutoRenew), diagnostics),
-			"not_local":     util.BoolValue(bool(domain.NotLocal), diagnostics),
+			"security_lock": types.BoolValue(bool(domain.SecurityLock)),
+			"whois_privacy": types.BoolValue(bool(domain.WhoisPrivacy)),
+			"auto_renew":    types.BoolValue(bool(domain.AutoRenew)),
+			"not_local":     types.BoolValue(bool(domain.NotLocal)),
 			"labels":        util.MustMapToList(domain.Labels, types.ObjectType{AttrTypes: domainLabelObjectAttrs}, convertDomainLabelToObjectValue),
 		},
 	)

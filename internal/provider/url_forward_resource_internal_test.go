@@ -115,7 +115,7 @@ func TestURLForwardResource_CreateAndRefresh(t *testing.T) {
 						_, _ = w.Write([]byte(`{"status":"SUCCESS","forwards":[]}`))
 						return
 					}
-					_, _ = fmt.Fprintf(w, `{"status":"SUCCESS","forwards":[{"id":"42","subdomain":%q,"location":"https://example.org","type":"temporary","includePath":"no","wildcard":"no"}]}`, tc.relative)
+					_, _ = fmt.Fprintf(w, `{"status":"SUCCESS","forwards":[{"id":"42","subdomain":%q,"location":"https://example.org","type":"temporary","includePath":"yes","wildcard":"no"}]}`, tc.relative)
 				default:
 					t.Errorf("unexpected path %s", req.URL.Path)
 				}
@@ -128,7 +128,7 @@ func TestURLForwardResource_CreateAndRefresh(t *testing.T) {
 			data := URLForwardResourceModel{
 				Domain: types.StringValue("example.com"), Subdomain: types.StringValue(tc.configured),
 				Location: types.StringValue("https://example.org"), Type: types.StringValue("temporary"),
-				IncludePath: types.BoolValue(false), Wildcard: types.BoolValue(false), ID: types.StringUnknown(),
+				IncludePath: types.BoolValue(true), Wildcard: types.BoolValue(false), ID: types.StringUnknown(),
 			}
 			if diags := plan.Set(ctx, &data); diags.HasError() {
 				t.Fatal(diags)

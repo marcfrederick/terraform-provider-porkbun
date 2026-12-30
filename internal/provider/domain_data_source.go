@@ -115,15 +115,11 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	data.Domain = types.StringValue(domain.Domain)
 	data.Status = types.StringValue(domain.Status)
 	data.TLD = types.StringValue(domain.TLD)
-	data.SecurityLock = util.BoolValue(bool(domain.SecurityLock), &resp.Diagnostics)
-	data.WhoisPrivacy = util.BoolValue(bool(domain.WhoisPrivacy), &resp.Diagnostics)
-	data.AutoRenew = util.BoolValue(bool(domain.AutoRenew), &resp.Diagnostics)
-	data.NotLocal = util.BoolValue(bool(domain.NotLocal), &resp.Diagnostics)
+	data.SecurityLock = types.BoolValue(bool(domain.SecurityLock))
+	data.WhoisPrivacy = types.BoolValue(bool(domain.WhoisPrivacy))
+	data.AutoRenew = types.BoolValue(bool(domain.AutoRenew))
+	data.NotLocal = types.BoolValue(bool(domain.NotLocal))
 	data.Labels = util.MustMapToList(domain.Labels, types.ObjectType{AttrTypes: domainLabelObjectAttrs}, convertDomainLabelToObjectValue)
-
-	if resp.Diagnostics.HasError() {
-		return
-	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

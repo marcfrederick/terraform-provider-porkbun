@@ -55,124 +55,22 @@ func TestMustMapToList(t *testing.T) {
 	}
 }
 
-func TestBoolValue(t *testing.T) {
-	tests := []struct {
-		name     string
-		value    any
-		want     types.Bool
-		wantDiag diag.Diagnostics
+func TestParseInt64(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    types.Int64
+		wantErr bool
 	}{
-		{
-			name:  "bool true",
-			value: true,
-			want:  types.BoolValue(true),
-		},
-		{
-			name:  "bool false",
-			value: false,
-			want:  types.BoolValue(false),
-		},
-		{
-			name:  "string yes",
-			value: "yes",
-			want:  types.BoolValue(true),
-		},
-		{
-			name:  "string no",
-			value: "no",
-			want:  types.BoolValue(false),
-		},
-		{
-			name:  "string empty",
-			value: "",
-			want:  types.BoolValue(false),
-		},
-		{
-			name:  "string invalid",
-			value: "invalid",
-			want:  types.BoolValue(false),
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var (
-				got     types.Bool
-				gotDiag diag.Diagnostics
-			)
-
-			switch v := tt.value.(type) {
-			case bool:
-				got = util.BoolValue(v, &gotDiag)
-			case string:
-				got = util.BoolValue(v, &gotDiag)
-			default:
-				t.Fatalf("unsupported type: %T", v)
-			}
-
-			if got != tt.want {
-				t.Errorf("BoolValue() = %v, want %v", got, tt.want)
-			}
-			if !reflect.DeepEqual(gotDiag, tt.wantDiag) {
-				t.Errorf("BoolValue() diag = %v, want %v", gotDiag, tt.wantDiag)
-			}
-		})
-	}
-}
-
-func TestInt64Value(t *testing.T) {
-	type testCase struct {
-		name     string
-		value    any
-		want     types.Int64
-		wantDiag diag.Diagnostics
-	}
-	tests := []testCase{
-		{
-			name:  "int64",
-			value: int64(42),
-			want:  types.Int64Value(42),
-		},
-		{
-			name:  "string",
-			value: "42",
-			want:  types.Int64Value(42),
-		},
-		{
-			name:  "empty string",
-			value: "",
-			want:  types.Int64Null(),
-		},
-		{
-			name:  "string invalid",
-			value: "invalid",
-			want:  types.Int64Null(),
-			wantDiag: diag.Diagnostics{
-				diag.NewErrorDiagnostic("Invalid value", `Value "invalid" must be a valid int64`),
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var (
-				got     types.Int64
-				gotDiag diag.Diagnostics
-			)
-
-			switch v := tt.value.(type) {
-			case int64:
-				got = util.Int64Value(v, &gotDiag)
-			case string:
-				got = util.Int64Value(v, &gotDiag)
-			default:
-				t.Fatalf("unsupported type: %T", v)
-			}
-
-			if got != tt.want {
-				t.Errorf("Int64Value() = %v, want %v", got, tt.want)
-			}
-			if !reflect.DeepEqual(gotDiag, tt.wantDiag) {
-				t.Errorf("Int64Value() diag = %v, want %v", gotDiag, tt.wantDiag)
+		{"42", types.Int64Value(42), false},
+		{"", types.Int64Null(), false},
+		{"invalid", types.Int64Null(), true},
+		{"9223372036854775808", types.Int64Null(), true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			var diags diag.Diagnostics
+			got := util.ParseInt64(tc.value, &diags)
+			if !got.Equal(tc.want) || diags.HasError() != tc.wantErr {
+				t.Fatalf("got %v, diagnostics %v", got, diags)
 			}
 		})
 	}
