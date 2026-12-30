@@ -10,8 +10,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
-
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 )
 
 // Ensure provider defined types fully satisfy framework interfaces.
@@ -35,14 +33,14 @@ type DomainDataSource struct {
 
 // DomainDataSourceModel describes the data source data model.
 type DomainDataSourceModel struct {
-	Domain       types.String `tfsdk:"domain"`
-	Status       types.String `tfsdk:"status"`
-	TLD          types.String `tfsdk:"tld"`
-	SecurityLock types.Bool   `tfsdk:"security_lock"`
-	WhoisPrivacy types.Bool   `tfsdk:"whois_privacy"`
-	AutoRenew    types.Bool   `tfsdk:"auto_renew"`
-	NotLocal     types.Bool   `tfsdk:"not_local"`
-	Labels       types.List   `tfsdk:"labels"`
+	Domain       types.String       `tfsdk:"domain"`
+	Status       types.String       `tfsdk:"status"`
+	TLD          types.String       `tfsdk:"tld"`
+	SecurityLock types.Bool         `tfsdk:"security_lock"`
+	WhoisPrivacy types.Bool         `tfsdk:"whois_privacy"`
+	AutoRenew    types.Bool         `tfsdk:"auto_renew"`
+	NotLocal     types.Bool         `tfsdk:"not_local"`
+	Labels       []domainLabelModel `tfsdk:"labels"`
 }
 
 func (d *DomainDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -110,28 +108,29 @@ func (d *DomainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		return
 	}
 
-	domain := &apiResp.Domain
-
-	data.Domain = types.StringValue(domain.Domain)
-	data.Status = types.StringValue(domain.Status)
-	data.TLD = types.StringValue(domain.TLD)
-	data.SecurityLock = types.BoolValue(bool(domain.SecurityLock))
-	data.WhoisPrivacy = types.BoolValue(bool(domain.WhoisPrivacy))
-	data.AutoRenew = types.BoolValue(bool(domain.AutoRenew))
-	data.NotLocal = types.BoolValue(bool(domain.NotLocal))
-	data.Labels = util.MustMapToList(domain.Labels, types.ObjectType{AttrTypes: domainLabelObjectAttrs}, convertDomainLabelToObjectValue)
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, domainModelFromAPI(apiResp.Domain))...)
 }
 
-// convertDomainLabelToObjectValue converts a porkbun.Label to a types.ObjectValue.
-func convertDomainLabelToObjectValue(label porkbun.Label) attr.Value {
-	return types.ObjectValueMust(
-		domainLabelObjectAttrs,
-		map[string]attr.Value{
-			"id":    types.StringValue(label.ID),
-			"title": types.StringValue(label.Title),
-			"color": types.StringValue(label.Color),
-		},
-	)
+type domainLabelModel struct {
+	ID    string `tfsdk:"id"`
+	Title string `tfsdk:"title"`
+	Color string `tfsdk:"color"`
+}
+
+func domainModelFromAPI(domain porkbun.Domain) DomainDataSourceModel {
+	// Keep omitted labels as an empty list in Terraform state.
+	labels := make([]domainLabelModel, len(domain.Labels))
+	for i, label := range domain.Labels {
+		labels[i] = domainLabelModel{ID: label.ID, Title: label.Title, Color: label.Color}
+	}
+	return DomainDataSourceModel{
+		Domain:       types.StringValue(domain.Domain),
+		Status:       types.StringValue(domain.Status),
+		TLD:          types.StringValue(domain.TLD),
+		SecurityLock: types.BoolValue(bool(domain.SecurityLock)),
+		WhoisPrivacy: types.BoolValue(bool(domain.WhoisPrivacy)),
+		AutoRenew:    types.BoolValue(bool(domain.AutoRenew)),
+		NotLocal:     types.BoolValue(bool(domain.NotLocal)),
+		Labels:       labels,
+	}
 }

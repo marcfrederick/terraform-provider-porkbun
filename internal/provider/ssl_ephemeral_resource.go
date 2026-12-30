@@ -5,7 +5,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/ephemeral/schema"
-	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/tuzzmaniandevil/porkbun-go"
 )
 
@@ -19,14 +18,6 @@ func NewSSLEphemeralResource() ephemeral.EphemeralResource {
 // SSLEphemeralResource defines the ephemeral resource implementation.
 type SSLEphemeralResource struct {
 	client *porkbun.Client
-}
-
-// SSLEphemeralResourceModel describes the ephemeral resource data model.
-type SSLEphemeralResourceModel struct {
-	Domain           types.String `tfsdk:"domain"`
-	CertificateChain types.String `tfsdk:"certificate_chain"`
-	PrivateKey       types.String `tfsdk:"private_key"`
-	PublicKey        types.String `tfsdk:"public_key"`
 }
 
 func (r *SSLEphemeralResource) Metadata(_ context.Context, req ephemeral.MetadataRequest, resp *ephemeral.MetadataResponse) {
@@ -63,22 +54,9 @@ func (r *SSLEphemeralResource) Configure(ctx context.Context, req ephemeral.Conf
 }
 
 func (r *SSLEphemeralResource) Open(ctx context.Context, req ephemeral.OpenRequest, resp *ephemeral.OpenResponse) {
-	var data SSLEphemeralResourceModel
-
-	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	data := retrieveSSL(ctx, r.client, req.Config, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	sslResp, err := r.client.SSL.Retrieve(ctx, data.Domain.ValueString())
-	if err != nil {
-		addAPIDiagnostics(&resp.Diagnostics, "Unable to retrieve SSL data", err)
-		return
-	}
-
-	data.CertificateChain = types.StringValue(sslResp.CertificateChain)
-	data.PrivateKey = types.StringValue(sslResp.PrivateKey)
-	data.PublicKey = types.StringValue(sslResp.PublicKey)
-
 	resp.Diagnostics.Append(resp.Result.Set(ctx, &data)...)
 }

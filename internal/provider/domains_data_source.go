@@ -10,8 +10,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
-
-	"github.com/marcfrederick/terraform-provider-porkbun/internal/util"
 )
 
 var _ datasource.DataSource = &DomainsDataSource{}
@@ -41,8 +39,8 @@ type DomainsDataSource struct {
 
 // DomainsDataSourceModel describes the data source data model.
 type DomainsDataSourceModel struct {
-	Domains       types.List `tfsdk:"domains"`
-	IncludeLabels types.Bool `tfsdk:"include_labels"`
+	Domains       []DomainDataSourceModel `tfsdk:"domains"`
+	IncludeLabels types.Bool              `tfsdk:"include_labels"`
 }
 
 func (d *DomainsDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -75,7 +73,6 @@ func (d *DomainsDataSource) Configure(ctx context.Context, req datasource.Config
 func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data DomainsDataSourceModel
 
-	// Load config into data
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -87,7 +84,10 @@ func (d *DomainsDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	data.Domains = util.MustMapToList(domains, types.ObjectType{AttrTypes: domainObjectAttrs}, convertDomainToObjectValue)
+	data.Domains = make([]DomainDataSourceModel, len(domains))
+	for i, domain := range domains {
+		data.Domains[i] = domainModelFromAPI(domain)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -122,21 +122,4 @@ func listDomains(ctx context.Context, client *porkbun.Client, includeLabels type
 	}
 
 	return result, nil
-}
-
-// convertDomainToObjectValue converts a porkbun.Domain to an attr.Value.
-func convertDomainToObjectValue(domain porkbun.Domain) attr.Value {
-	return types.ObjectValueMust(
-		domainObjectAttrs,
-		map[string]attr.Value{
-			"domain":        types.StringValue(domain.Domain),
-			"status":        types.StringValue(domain.Status),
-			"tld":           types.StringValue(domain.TLD),
-			"security_lock": types.BoolValue(bool(domain.SecurityLock)),
-			"whois_privacy": types.BoolValue(bool(domain.WhoisPrivacy)),
-			"auto_renew":    types.BoolValue(bool(domain.AutoRenew)),
-			"not_local":     types.BoolValue(bool(domain.NotLocal)),
-			"labels":        util.MustMapToList(domain.Labels, types.ObjectType{AttrTypes: domainLabelObjectAttrs}, convertDomainLabelToObjectValue),
-		},
-	)
 }

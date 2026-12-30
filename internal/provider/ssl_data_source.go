@@ -5,7 +5,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/tuzzmaniandevil/porkbun-go"
 )
@@ -20,14 +19,6 @@ func NewSSLDataSource() datasource.DataSource {
 // SSLDataSource defines the data source implementation.
 type SSLDataSource struct {
 	client *porkbun.Client
-}
-
-// SSLDataSourceModel describes the data source data model.
-type SSLDataSourceModel struct {
-	Domain           types.String `tfsdk:"domain"`
-	CertificateChain types.String `tfsdk:"certificate_chain"`
-	PrivateKey       types.String `tfsdk:"private_key"`
-	PublicKey        types.String `tfsdk:"public_key"`
 }
 
 func (d *SSLDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -65,23 +56,9 @@ func (d *SSLDataSource) Configure(ctx context.Context, req datasource.ConfigureR
 }
 
 func (d *SSLDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
-	var data SSLDataSourceModel
-
-	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
-
+	data := retrieveSSL(ctx, d.client, req.Config, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	sslResp, err := d.client.SSL.Retrieve(ctx, data.Domain.ValueString())
-	if err != nil {
-		addAPIDiagnostics(&resp.Diagnostics, "Unable to retrieve SSL data", err)
-		return
-	}
-
-	data.CertificateChain = types.StringValue(sslResp.CertificateChain)
-	data.PrivateKey = types.StringValue(sslResp.PrivateKey)
-	data.PublicKey = types.StringValue(sslResp.PublicKey)
-
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
