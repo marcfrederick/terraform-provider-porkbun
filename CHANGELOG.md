@@ -9,6 +9,7 @@ FEATURES:
 
 BUG FIXES:
 
+- resource/porkbun_url_forward: Match qualified subdomains and trailing dots on creation and preserve their configured spelling on refresh.
 - provider: Reject negative `max_retries` values during configuration validation.
 - resource/porkbun_dns_record: Require a positive integer record ID when importing a DNS record.
 - resource/porkbun_dnssec_record: Reject blank `ds_data.key_tag` values during configuration validation.

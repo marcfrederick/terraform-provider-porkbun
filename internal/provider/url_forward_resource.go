@@ -168,7 +168,10 @@ func (r *URLForwardResource) Read(ctx context.Context, req resource.ReadRequest,
 	forward := forwards[idx]
 
 	data.ID = types.StringValue(forward.ID)
-	data.Subdomain = types.StringValue(forward.Subdomain)
+	// Preserve the configured spelling for equivalent names. Imports have no prior name.
+	if data.Subdomain.IsNull() || !strings.EqualFold(data.relativeSubdomain(), forward.Subdomain) {
+		data.Subdomain = types.StringValue(forward.Subdomain)
+	}
 	data.Location = types.StringValue(forward.Location)
 	data.Type = types.StringValue(string(forward.Type))
 	data.IncludePath = util.BoolValue(string(forward.IncludePath), &resp.Diagnostics)
@@ -231,6 +234,19 @@ func (r *URLForwardResource) ImportState(ctx context.Context, req resource.Impor
 	resp.Diagnostics.Append(setResourceIdentity(ctx, resp.Identity, identity)...)
 }
 
+// relativeSubdomain mirrors the SDK's AddURLForward normalization for comparisons.
+func (data URLForwardResourceModel) relativeSubdomain() string {
+	name := strings.TrimSuffix(data.Subdomain.ValueString(), ".")
+	domain := data.Domain.ValueString()
+	if strings.EqualFold(name, domain) {
+		return ""
+	}
+	if i := len(name) - len(domain) - 1; i > 0 && strings.EqualFold(name[i:], "."+domain) {
+		return name[:i]
+	}
+	return name
+}
+
 // createURLForward creates a new URL forward for the specified domain and subdomain.
 func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForwardResourceModel) (string, error) {
 	opts := porkbun.URLForward{
@@ -255,16 +271,16 @@ func (r *URLForwardResource) createURLForward(ctx context.Context, data *URLForw
 	}
 
 	after, err := r.listURLForwards(ctx, domain)
-	if err != nil {
-		return "", err
+	if err == nil {
+		opts.Subdomain = data.relativeSubdomain()
+		if id, ok := findNewURLForward(before, after, &opts); ok {
+			return id, nil
+		}
+		err = fmt.Errorf("no unique new forward matched the requested settings")
 	}
 
-	id, ok := findNewURLForward(before, after, &opts)
-	if !ok {
-		return "", fmt.Errorf("URL forward for domain %s and subdomain %q could not be uniquely identified after creation", domain, opts.Subdomain)
-	}
-
-	return id, nil
+	return "", fmt.Errorf("Porkbun created the URL forward for domain %s and subdomain %q, but its ID could not be determined: %s\nCheck Porkbun before retrying and import the forward using %s:<forward_id>.",
+		domain, data.Subdomain.ValueString(), apiErrorDetail(err), domain)
 }
 
 // listURLForwards retrieves all URL forwards for the specified domain.
