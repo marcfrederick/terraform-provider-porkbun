@@ -64,6 +64,14 @@ func TestAccURLForwardResource(t *testing.T) {
 					),
 				},
 			},
+			// Generated configuration must import without proposing changes.
+			{
+				ResourceName:        "porkbun_url_forward.test",
+				ImportState:         true,
+				ImportStateKind:     resource.ImportBlockWithID,
+				GenerateConfig:      true,
+				ImportStateIdPrefix: fmt.Sprintf("%s:", testAccDomain()),
+			},
 			// ImportState testing
 			{
 				ResourceName:        "porkbun_url_forward.test",

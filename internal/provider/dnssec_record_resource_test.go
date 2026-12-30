@@ -6,12 +6,27 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
 
 func TestAccDNSSECRecordResource(t *testing.T) {
+	importID := func(state *terraform.State) (string, error) {
+		record, ok := state.RootModule().Resources["porkbun_dnssec_record.test"]
+		if !ok {
+			return "", fmt.Errorf("resource not found in state")
+		}
+
+		keyTag, ok := record.Primary.Attributes["ds_data.key_tag"]
+		if !ok {
+			return "", fmt.Errorf("key_tag not found in resource attributes")
+		}
+
+		return fmt.Sprintf("%s:%s", testAccDomain(), keyTag), nil
+	}
+
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -52,22 +67,26 @@ func TestAccDNSSECRecordResource(t *testing.T) {
 					),
 				},
 			},
+			// Generated configuration must import without proposing changes.
+			{
+				ResourceName:      "porkbun_dnssec_record.test",
+				ImportState:       true,
+				ImportStateKind:   resource.ImportBlockWithID,
+				GenerateConfig:    true,
+				ImportStateIdFunc: importID,
+				ImportPlanChecks: resource.ImportPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectKnownValue("porkbun_dnssec_record.generated", tfjsonpath.New("ds_data").AtMapKey("key_tag"), knownvalue.StringExact("64087")),
+						// Porkbun does not return these create-only arguments.
+						plancheck.ExpectKnownValue("porkbun_dnssec_record.generated", tfjsonpath.New("max_sig_life"), knownvalue.Null()),
+						plancheck.ExpectKnownValue("porkbun_dnssec_record.generated", tfjsonpath.New("key_data"), knownvalue.Null()),
+					},
+				},
+			},
 			// ImportState testing
 			{
-				ResourceName: "porkbun_dnssec_record.test",
-				ImportStateIdFunc: func(state *terraform.State) (string, error) {
-					record, ok := state.RootModule().Resources["porkbun_dnssec_record.test"]
-					if !ok {
-						return "", fmt.Errorf("resource not found in state")
-					}
-
-					keyTag, ok := record.Primary.Attributes["ds_data.key_tag"]
-					if !ok {
-						return "", fmt.Errorf("key_tag not found in resource attributes")
-					}
-
-					return fmt.Sprintf("%s:%s", testAccDomain(), keyTag), nil
-				},
+				ResourceName:                         "porkbun_dnssec_record.test",
+				ImportStateIdFunc:                    importID,
 				ImportState:                          true,
 				ImportStateVerify:                    true,
 				ImportStateVerifyIdentifierAttribute: "ds_data.key_tag",
