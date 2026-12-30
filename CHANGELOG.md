@@ -1,4 +1,8 @@
-## 1.4.1 (unreleased)
+## 1.5.0 (unreleased)
+
+FEATURES:
+
+- resource/porkbun_glue_record: Manage and import nameserver glue records with IPv4 and IPv6 addresses.
 
 BUG FIXES:
 

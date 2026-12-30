@@ -154,6 +154,7 @@ func (p *PorkbunProvider) Resources(ctx context.Context) []func() resource.Resou
 	return []func() resource.Resource{
 		NewDNSRecordResource,
 		NewDNSSECRecordResource,
+		NewGlueRecordResource,
 		NewDomainNameserversResource,
 		NewURLForwardResource,
 	}
