@@ -236,8 +236,8 @@ func getPorkbunClient(providerData any, diagnostics *diag.Diagnostics) *porkbun.
 // newRetryableHTTPClient creates a retrying porkbun.HTTPClient. Zero wait
 // bounds keep go-retryablehttp's defaults.
 //
-// Every Porkbun API call is a POST, including non-idempotent ones such as
-// /dns/create. Retrying one after a timeout or a 5xx could apply it twice,
+// Porkbun uses POST for non-idempotent operations such as /dns/create.
+// Retrying one after a timeout or a 5xx could apply it twice,
 // e.g. create a second DNS record that Terraform never tracks. Write requests
 // therefore carry an Idempotency-Key that every retry of that request reuses:
 // Porkbun then returns the original response instead of repeating the
@@ -258,7 +258,16 @@ func newRetryableHTTPClient(maxRetries int, waitMin, waitMax time.Duration) pork
 	if waitMax > 0 {
 		client.RetryWaitMax = waitMax
 	}
-	return &idempotencyKeyClient{next: client.StandardClient()}
+	// Both clients follow redirects independently. Keep credentials in custom
+	// headers and replayable POST bodies on the original API endpoint.
+	client.HTTPClient.CheckRedirect = rejectRedirect
+	outer := client.StandardClient()
+	outer.CheckRedirect = rejectRedirect
+	return &idempotencyKeyClient{next: outer}
+}
+
+func rejectRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // idempotencyKeyHeader is the request header Porkbun uses to deduplicate

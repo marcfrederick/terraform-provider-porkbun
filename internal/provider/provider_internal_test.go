@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -238,6 +239,48 @@ func TestRetryableHTTPClient_FinalAPIError(t *testing.T) {
 			}
 			if got := int(calls.Load()); got != tc.retries+1 {
 				t.Errorf("got %d requests, want %d", got, tc.retries+1)
+			}
+		})
+	}
+}
+
+func TestRetryableHTTPClient_RejectRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		status int
+	}{
+		{http.MethodGet, http.StatusFound},
+		{http.MethodPost, http.StatusTemporaryRedirect},
+		{http.MethodPost, http.StatusPermanentRedirect},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+				t.Error("followed API redirect")
+			}))
+			defer target.Close()
+
+			var requests atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				http.Redirect(w, r, target.URL, tc.status)
+			}))
+			defer api.Close()
+			client := porkbun.NewClient(&porkbun.Options{
+				BaseURL: api.URL, APIKey: "test-key", SecretAPIKey: "test-secret",
+				HTTPClient: newRetryableHTTPClient(2, time.Millisecond, time.Millisecond),
+			})
+			var err error
+			if tc.method == http.MethodGet {
+				_, err = client.Domains.GetDomain(t.Context(), "example.com", nil)
+			} else {
+				_, err = client.DNS.DeleteRecord(t.Context(), "example.com", 42)
+			}
+			apiErr, ok := errors.AsType[*porkbun.ErrorResponse](err)
+			if !ok || apiErr.HTTPResponse == nil || apiErr.HTTPResponse.StatusCode != tc.status {
+				t.Fatalf("expected SDK error for HTTP %d, got %v", tc.status, err)
+			}
+			if got := requests.Load(); got != 1 {
+				t.Fatalf("got %d requests to original API, want 1", got)
 			}
 		})
 	}
