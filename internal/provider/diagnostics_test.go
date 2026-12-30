@@ -14,12 +14,10 @@ func TestAddAPIDiagnostics_WithAPIError(t *testing.T) {
 	var diags diag.Diagnostics
 
 	apiErr := &porkbun.ErrorResponse{
-		BaseResponse: porkbun.BaseResponse{
-			HTTPResponse: &http.Response{StatusCode: http.StatusNotFound},
-			Status:       "ERROR",
-			Code:         porkbun.ErrCodeDomainNotFound,
-			Message:      "Domain not found in your account.",
-		},
+		HTTPResponse: &http.Response{StatusCode: http.StatusNotFound},
+		Status:       "ERROR",
+		Code:         porkbun.ErrCodeDomainNotFound,
+		Message:      "Domain not found in your account.",
 	}
 
 	addAPIDiagnostics(&diags, "Error Reading Domain", apiErr)
@@ -42,12 +40,10 @@ func TestAddAPIDiagnostics_WithNextAction(t *testing.T) {
 	var diags diag.Diagnostics
 
 	apiErr := &porkbun.ErrorResponse{
-		BaseResponse: porkbun.BaseResponse{
-			HTTPResponse: &http.Response{StatusCode: http.StatusPaymentRequired},
-			Status:       "ERROR",
-			Code:         porkbun.ErrCodeInsufficientFunds,
-			Message:      "Insufficient account balance.",
-		},
+		HTTPResponse: &http.Response{StatusCode: http.StatusPaymentRequired},
+		Status:       "ERROR",
+		Code:         porkbun.ErrCodeInsufficientFunds,
+		Message:      "Insufficient account balance.",
 		NextAction: &porkbun.NextAction{
 			Type: porkbun.NextActionAddFunds,
 			Hint: "Add account credit and retry.",
@@ -71,12 +67,10 @@ func TestAddAPIDiagnostics_WithWrappedAPIError(t *testing.T) {
 	var diags diag.Diagnostics
 
 	apiErr := &porkbun.ErrorResponse{
-		BaseResponse: porkbun.BaseResponse{
-			HTTPResponse: &http.Response{StatusCode: http.StatusForbidden},
-			Status:       "ERROR",
-			Code:         porkbun.ErrCodeIPNotAllowed,
-			Message:      "Source IP is not in the key's allowlist.",
-		},
+		HTTPResponse: &http.Response{StatusCode: http.StatusForbidden},
+		Status:       "ERROR",
+		Code:         porkbun.ErrCodeIPNotAllowed,
+		Message:      "Source IP is not in the key's allowlist.",
 	}
 
 	// Simulate a wrapped error, as returned by helper functions like getDNSRecord.
@@ -106,11 +100,9 @@ func TestAddAPIDiagnostics_WithoutAPICode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var diags diag.Diagnostics
 			apiErr := &porkbun.ErrorResponse{
-				BaseResponse: porkbun.BaseResponse{
-					HTTPResponse: &http.Response{StatusCode: http.StatusBadGateway},
-					Message:      "Bad Gateway",
-				},
-				NextAction: tt.action,
+				HTTPResponse: &http.Response{StatusCode: http.StatusBadGateway},
+				Message:      "Bad Gateway",
+				NextAction:   tt.action,
 			}
 			addAPIDiagnostics(&diags, "Error Reading Domain", fmt.Errorf("fetch domain: %w", apiErr))
 			if !diags.HasError() {

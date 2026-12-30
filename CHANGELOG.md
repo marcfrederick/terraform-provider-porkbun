@@ -1,5 +1,7 @@
 ## 1.5.0 (unreleased)
 
+> Provider binaries for macOS now require macOS 13 Ventura or later.
+
 FEATURES:
 
 - provider: Support importing all managed resources by identity in Terraform 1.12 and later. Existing import IDs remain supported.

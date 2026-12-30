@@ -8,8 +8,9 @@ import (
 
 func fwd(id, subdomain, location string) porkbun.URLForwardRecord {
 	return porkbun.URLForwardRecord{
-		ID:         id,
-		URLForward: porkbun.URLForward{Subdomain: subdomain, Location: location},
+		ID:        id,
+		Subdomain: subdomain,
+		Location:  location,
 	}
 }
 
@@ -50,7 +51,7 @@ func TestFindNewURLForward(t *testing.T) {
 		},
 		{
 			name:  "same destination but different type",
-			after: []porkbun.URLForwardRecord{{ID: "11", URLForward: porkbun.URLForward{Subdomain: "www", Location: want.Location, Type: porkbun.Masked}}},
+			after: []porkbun.URLForwardRecord{{ID: "11", Subdomain: "www", Location: want.Location, Type: porkbun.Masked}},
 		},
 		{
 			name:   "nothing new",

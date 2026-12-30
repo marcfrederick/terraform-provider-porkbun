@@ -1,7 +1,6 @@
 package enumvalidator_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -60,7 +59,7 @@ func TestEnumValidator_ValidateString(t *testing.T) {
 				ConfigValue: test.in,
 			}
 			res := validator.StringResponse{}
-			enumvalidator.Valid(test.enumValues...).ValidateString(context.TODO(), req, &res)
+			enumvalidator.Valid(test.enumValues...).ValidateString(t.Context(), req, &res)
 
 			if !res.Diagnostics.HasError() && test.expectError {
 				t.Fatal("expected error, got no error")
@@ -121,7 +120,7 @@ func TestEnumValidator_ValidateInt64(t *testing.T) {
 				ConfigValue: test.in,
 			}
 			res := validator.Int64Response{}
-			enumvalidator.Valid(test.enumValues...).ValidateInt64(context.TODO(), req, &res)
+			enumvalidator.Valid(test.enumValues...).ValidateInt64(t.Context(), req, &res)
 
 			if !res.Diagnostics.HasError() && test.expectError {
 				t.Fatal("expected error, got no error")

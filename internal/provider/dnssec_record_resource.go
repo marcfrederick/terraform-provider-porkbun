@@ -212,8 +212,7 @@ func (r *DNSSECRecordResource) Create(ctx context.Context, req resource.CreateRe
 
 	dnssecRecord := porkbun.DNSSECRecord{}
 	if !data.MaxSigLife.IsNull() {
-		maxSigLife := strconv.FormatInt(data.MaxSigLife.ValueInt64(), 10)
-		dnssecRecord.MaxSigLife = &maxSigLife
+		dnssecRecord.MaxSigLife = new(strconv.FormatInt(data.MaxSigLife.ValueInt64(), 10))
 	}
 
 	keyTag, err := data.keyTag()
@@ -227,12 +226,9 @@ func (r *DNSSECRecordResource) Create(ctx context.Context, req resource.CreateRe
 	dnssecRecord.Digest = data.DSData.Digest.ValueString()
 
 	if data.KeyData != nil {
-		flags := strconv.FormatInt(data.KeyData.Flags.ValueInt64(), 10)
-		protocol := strconv.FormatInt(data.KeyData.Protocol.ValueInt64(), 10)
-		algorithm := porkbun.DNSSECAlgorithm(strconv.FormatInt(data.KeyData.Algorithm.ValueInt64(), 10))
-		dnssecRecord.KeyDataFlags = &flags
-		dnssecRecord.KeyDataProtocol = &protocol
-		dnssecRecord.KeyDataAlgo = &algorithm
+		dnssecRecord.KeyDataFlags = new(strconv.FormatInt(data.KeyData.Flags.ValueInt64(), 10))
+		dnssecRecord.KeyDataProtocol = new(strconv.FormatInt(data.KeyData.Protocol.ValueInt64(), 10))
+		dnssecRecord.KeyDataAlgo = new(porkbun.DNSSECAlgorithm(strconv.FormatInt(data.KeyData.Algorithm.ValueInt64(), 10)))
 		dnssecRecord.KeyDataPubKey = data.KeyData.PublicKey.ValueStringPointer()
 	}
 

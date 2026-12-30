@@ -1,6 +1,6 @@
 module github.com/marcfrederick/terraform-provider-porkbun
 
-go 1.25.8
+go 1.27.5
 
 require (
 	github.com/hashicorp/go-retryablehttp v0.7.8

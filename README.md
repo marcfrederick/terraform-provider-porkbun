@@ -15,7 +15,7 @@ Contributions are welcome! If you have suggestions or improvements, please open 
 ### Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform/downloads) >= 1.0
-- [Go](https://golang.org/doc/install) >= 1.25.8
+- [Go](https://golang.org/doc/install) >= 1.27.5
 
 ### Building the Provider
 

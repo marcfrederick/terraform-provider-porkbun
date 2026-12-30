@@ -21,14 +21,18 @@ func addAPIDiagnostics(diags *diag.Diagnostics, summary string, err error) {
 }
 
 func apiErrorDetail(err error) string {
-	var apiErr *porkbun.ErrorResponse
+	apiErr, ok := errors.AsType[*porkbun.ErrorResponse](err)
+	if !ok {
+		return err.Error()
+	}
+
 	var detail string
-	if errors.As(err, &apiErr) && apiErr.Code != "" {
+	if apiErr.Code != "" {
 		detail = fmt.Sprintf("Code: %s\nMessage: %s", apiErr.Code, apiErr.Message)
 	} else {
 		detail = err.Error()
 	}
-	if apiErr != nil && apiErr.NextAction != nil && apiErr.NextAction.Hint != "" {
+	if apiErr.NextAction != nil && apiErr.NextAction.Hint != "" {
 		detail += fmt.Sprintf("\nSuggested action: %s", apiErr.NextAction.Hint)
 	}
 	return detail
